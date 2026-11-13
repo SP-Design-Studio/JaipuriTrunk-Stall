@@ -24,8 +24,8 @@ import {
   DailyChart,
   OffersChart,
   ParetoChart,
-  PriceVolumeChart,
 } from "./charts";
+import { PriceVolumeChart } from "./PriceVolumeChart";
 import { useToast } from "./Toasts";
 
 /**
@@ -50,6 +50,12 @@ export default function ProductMoney({
 }) {
   const toast = useToast();
   const [sort, setSort] = useState<Sort>("net");
+
+  /** The catalogue's category order: the first three categories take the chart colours. */
+  const categoryOrder = useMemo(
+    () => (catalog?.categories ?? []).map((c) => c.title),
+    [catalog],
+  );
 
   const d = useMemo(() => {
     const lines = moneyLines(sales);
@@ -169,6 +175,7 @@ export default function ProductMoney({
       gross: r.gross,
       offer: r.offer,
       pieces: r.pieces,
+      category: r.category,
       klass: (classes.get(r.key) ?? "C") as "A" | "B" | "C",
     }));
 
@@ -348,6 +355,7 @@ export default function ProductMoney({
           <CategoryDonut
             categories={d.categories.map(([name, c]) => ({ name, net: c.net }))}
             total={d.net}
+            order={categoryOrder}
           />
         </ChartCard>
         <ChartCard
@@ -355,7 +363,7 @@ export default function ProductMoney({
           note="Which products are cheap and popular, and which are pricey and slow"
           wide
         >
-          <PriceVolumeChart products={d.chartProducts} />
+          <PriceVolumeChart products={d.chartProducts} order={categoryOrder} />
         </ChartCard>
         <ChartCard
           title="Takings by day"
@@ -365,6 +373,7 @@ export default function ProductMoney({
           <DailyChart
             days={d.daily}
             categories={d.categories.map(([name]) => name)}
+            order={categoryOrder}
           />
         </ChartCard>
       </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { inr, inrCompact, shareText } from "@/lib/money";
+import { categoryColour } from "./categoryColours";
 
 /**
  * Charts for Products & money, drawn as plain SVG: no chart library to download.
@@ -27,7 +28,7 @@ const LOSS = "#c0392b";
 const MAROON = "#762136";
 
 /** The width of the box a chart sits in, kept up to date as the screen changes. */
-function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
+export function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -318,10 +319,15 @@ export function OffersChart({ products }: { products: Product[] }) {
 export function CategoryDonut({
   categories,
   total,
+  order,
 }: {
   categories: { name: string; net: number }[];
   total: number;
+  /** The catalogue's category order, so each category keeps its colour across charts. */
+  order?: string[];
 }) {
+  const colour = (name: string, i: number) =>
+    order ? categoryColour(name, order) : PALETTE[i % PALETTE.length];
   const [ref, width] = useWidth();
   const w = width || 300;
   const size = Math.min(Math.max(w, 160), 220);
@@ -362,7 +368,7 @@ export function CategoryDonut({
                 cy={size / 2}
                 r={r}
                 fill="none"
-                stroke={PALETTE[i % PALETTE.length]}
+                stroke={colour(x.name, i)}
                 strokeWidth={26}
                 strokeDasharray={`${Math.max(len - 1, 0)} ${c - Math.max(len - 1, 0)}`}
                 strokeDashoffset={-offsets[i]}
@@ -397,7 +403,7 @@ export function CategoryDonut({
           <li key={x.name} className="num flex items-center gap-2">
             <i
               className="inline-block size-3 shrink-0"
-              style={{ background: PALETTE[i % PALETTE.length] }}
+              style={{ background: colour(x.name, i) }}
             />
             <span className="min-w-0 flex-1">{x.name}</span>
             <span className="text-ink/55">{shareText(x.net, total)}</span>
@@ -408,195 +414,26 @@ export function CategoryDonut({
   );
 }
 
-/* ── 4. Price vs volume (bubbles) ────────────────────────────────────────── */
-
-export function PriceVolumeChart({ products }: { products: Product[] }) {
-  const [ref, width] = useWidth();
-  const w = width || 320;
-  const h = w >= 520 ? 300 : 260;
-  const padL = 40,
-    padR = 12,
-    padT = 14,
-    padB = 34;
-  const pts = products.map((p) => ({ ...p, avg: p.net / p.pieces }));
-  const maxX = niceAxis(Math.max(...pts.map((p) => p.avg), 1) * 1.1);
-  const maxY = niceAxis(Math.max(...pts.map((p) => p.pieces), 1) * 1.15, 4);
-  const maxNet = Math.max(...pts.map((p) => p.net), 1);
-  const x = (v: number) => padL + (v / maxX.top) * (w - padL - padR);
-  const y = (v: number) => h - padB - (v / maxY.top) * (h - padT - padB);
-  const totalPieces = pts.reduce((n, p) => n + p.pieces, 0);
-  const totalNet = pts.reduce((n, p) => n + p.net, 0);
-  const avgPrice = totalPieces ? totalNet / totalPieces : 0;
-  const avgPieces = pts.length ? totalPieces / pts.length : 0;
-  const radius = (net: number) => 6 + 20 * Math.sqrt(net / maxNet);
-  // Label the biggest earners, but skip any label that would sit on top of one
-  // already placed.
-  const labelled = (() => {
-    const placed: { l: number; r: number; t: number; b: number }[] = [];
-    const keep = new Set<string>();
-    for (const p of [...pts]
-      .sort((a, b) => b.net - a.net)
-      .slice(0, w >= 520 ? 8 : 4)) {
-      const half = (clip(p.name, 16).length * 6) / 2;
-      const cy = y(p.pieces) - radius(p.net) - 4;
-      const box = {
-        l: x(p.avg) - half,
-        r: x(p.avg) + half,
-        t: cy - 11,
-        b: cy + 2,
-      };
-      if (
-        placed.some(
-          (q) => box.l < q.r && box.r > q.l && box.t < q.b && box.b > q.t,
-        )
-      )
-        continue;
-      placed.push(box);
-      keep.add(p.key);
-    }
-    return keep;
-  })();
-  return (
-    <div ref={ref}>
-      <svg
-        width={w}
-        height={h}
-        role="img"
-        aria-label="Each product by its average price and the pieces sold; bigger bubbles earned more."
-      >
-        {Array.from({ length: maxY.ticks + 1 }, (_, i) => i * maxY.step).map(
-          (v) => (
-            <g key={`y${v}`}>
-              <line
-                x1={padL}
-                x2={w - padR}
-                y1={y(v)}
-                y2={y(v)}
-                stroke={FAINT}
-              />
-              <text
-                x={padL - 6}
-                y={y(v) + 4}
-                textAnchor="end"
-                fontSize="10"
-                fill={MUTED}
-              >
-                {v}
-              </text>
-            </g>
-          ),
-        )}
-        {Array.from({ length: maxX.ticks + 1 }, (_, i) => i * maxX.step).map(
-          (v) => (
-            <text
-              key={`x${v}`}
-              x={x(v)}
-              y={h - padB + 15}
-              textAnchor={x(v) > w - 28 ? "end" : "middle"}
-              fontSize="10"
-              fill={MUTED}
-            >
-              {inrCompact(v)}
-            </text>
-          ),
-        )}
-        <text
-          x={(padL + w - padR) / 2}
-          y={h - 4}
-          textAnchor="middle"
-          fontSize="10"
-          fill={MUTED}
-        >
-          average price per piece →
-        </text>
-
-        {/* The shop's own averages split the chart into four kinds of product. */}
-        <line
-          x1={x(avgPrice)}
-          x2={x(avgPrice)}
-          y1={padT}
-          y2={h - padB}
-          stroke={MUTED}
-          strokeDasharray="3 3"
-        />
-        <line
-          x1={padL}
-          x2={w - padR}
-          y1={y(avgPieces)}
-          y2={y(avgPieces)}
-          stroke={MUTED}
-          strokeDasharray="3 3"
-        />
-        <text x={padL + 4} y={padT + 10} fontSize="10" fill={MUTED}>
-          cheap · popular
-        </text>
-        <text
-          x={w - padR - 4}
-          y={padT + 10}
-          textAnchor="end"
-          fontSize="10"
-          fill={MUTED}
-        >
-          pricey · popular
-        </text>
-        <text x={padL + 4} y={h - padB - 6} fontSize="10" fill={MUTED}>
-          cheap · slow
-        </text>
-        <text
-          x={w - padR - 4}
-          y={h - padB - 6}
-          textAnchor="end"
-          fontSize="10"
-          fill={MUTED}
-        >
-          pricey · slow
-        </text>
-        {pts.map((p) => {
-          const rad = radius(p.net);
-          return (
-            <g key={p.key}>
-              <title>{`${p.name}: ${p.pieces} pieces at about ${inr(Math.round(p.avg))} each, ${inr(p.net)} in all.`}</title>
-              <circle
-                cx={x(p.avg)}
-                cy={y(p.pieces)}
-                r={rad}
-                fill={MAROON}
-                fillOpacity={0.55}
-                stroke={MAROON}
-              />
-              {labelled.has(p.key) && (
-                <text
-                  x={x(p.avg)}
-                  y={y(p.pieces) - rad - 4}
-                  textAnchor="middle"
-                  fontSize="11"
-                  fill={INK}
-                >
-                  {clip(p.name, 16)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-      <p className="text-ink/45 text-xs">
-        Higher = more pieces sold, further right = higher average price, bigger
-        bubble = more money earned. Dashed lines are your averages.
-      </p>
-    </div>
-  );
-}
-
 /* ── 5. Takings by day, stacked by category ──────────────────────────────── */
 
 export function DailyChart({
   days,
   categories,
+  order,
 }: {
   days: { day: string; label: string; segs: Map<string, number> }[];
   categories: string[];
+  /** The catalogue's category order, so each category keeps its colour across charts. */
+  order?: string[];
 }) {
+  const colour = (name: string, i: number) =>
+    order ? categoryColour(name, order) : PALETTE[i % PALETTE.length];
   const [ref, width] = useWidth();
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [hoverCat, setHoverCat] = useState<string | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [view, setView] = useState<"chart" | "table">("chart");
   const w = width || 320;
   const h = 240;
   const padL = 46,
@@ -604,106 +441,314 @@ export function DailyChart({
     padT = 10,
     padB = 30;
   const shown = days.slice(-31);
-  const totals = shown.map((d) =>
-    [...d.segs.values()].reduce((n, v) => n + v, 0),
-  );
-  const axis = niceAxis(Math.max(...totals, 1), 4);
+  const on = (c: string) => !off.has(c);
+  const sumOf = (d: (typeof shown)[number], all = false) =>
+    categories.reduce(
+      (n, c) => n + (all || on(c) ? (d.segs.get(c) ?? 0) : 0),
+      0,
+    );
+  // The frame comes from every category, so hiding one never rescales the chart.
+  const axis = niceAxis(Math.max(...shown.map((d) => sumOf(d, true)), 1), 4);
   const slot = (w - padL - padR) / Math.max(shown.length, 1);
   const bw = Math.min(Math.max(slot * 0.62, 6), 56);
   const y = (v: number) => h - padB - (v / axis.top) * (h - padT - padB);
   const labelEvery = Math.ceil(
     shown.length / Math.max(Math.floor((w - padL) / 52), 1),
   );
+  const grand = shown.reduce((n, d) => n + sumOf(d), 0);
+
+  const pinnedLive = pinned !== null && shown.some((d) => d.day === pinned);
+  const active = pinnedLive ? pinned : hover;
+  const activeIdx = shown.findIndex((d) => d.day === active);
+  const activeDay = activeIdx >= 0 ? shown[activeIdx] : null;
+
+  const toggleCat = (c: string) =>
+    setOff((prev) => {
+      const next = new Set(prev);
+      if (next.has(c)) next.delete(c);
+      else if (categories.length - next.size > 1) next.add(c);
+      return next;
+    });
+
+  const cw = 250;
+  const callout = (() => {
+    if (!activeDay) return null;
+    const cx = padL + slot * activeIdx + slot / 2;
+    const left = cx > w / 2 ? cx - bw / 2 - 8 - cw : cx + bw / 2 + 8;
+    return { left: Math.min(Math.max(left, 4), Math.max(w - cw - 4, 4)) };
+  })();
+
   return (
-    <div ref={ref}>
-      <svg
-        width={w}
-        height={h}
-        role="img"
-        aria-label={`Takings for each day, split by category. ${shown.length} day${shown.length === 1 ? "" : "s"}.`}
-      >
-        {Array.from({ length: axis.ticks + 1 }, (_, i) => i * axis.step).map(
-          (v) => (
-            <g key={v}>
-              <line
-                x1={padL}
-                x2={w - padR}
-                y1={y(v)}
-                y2={y(v)}
-                stroke={FAINT}
-              />
-              <text
-                x={padL - 6}
-                y={y(v) + 4}
-                textAnchor="end"
-                fontSize="10"
-                fill={MUTED}
+    <div ref={ref} className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <ul
+          className="flex flex-wrap gap-1.5"
+          aria-label="Categories: tap to show or hide"
+        >
+          {categories.map((c, i) => (
+            <li key={c}>
+              <button
+                type="button"
+                onClick={() => toggleCat(c)}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse") setHoverCat(c);
+                }}
+                onPointerLeave={() => setHoverCat(null)}
+                onFocus={() => setHoverCat(c)}
+                onBlur={() => setHoverCat(null)}
+                aria-pressed={on(c)}
+                className={`flex min-h-9 items-center gap-2 border px-2.5 text-xs transition-opacity ${
+                  on(c)
+                    ? "border-maroon/25 bg-white"
+                    : "border-maroon/10 opacity-50"
+                }`}
               >
-                {inrCompact(v)}
-              </text>
-            </g>
-          ),
-        )}
-        {shown.map((d, i) => {
-          const cx = padL + slot * i + slot / 2;
-          let acc = 0;
-          return (
-            <g key={d.day}>
-              {categories.map((cat, ci) => {
-                const v = d.segs.get(cat) ?? 0;
-                if (!v) return null;
-                const top = y(acc + v);
-                const hh = y(acc) - top;
-                acc += v;
-                return (
-                  <rect
-                    key={cat}
-                    x={cx - bw / 2}
-                    y={top}
-                    width={bw}
-                    height={Math.max(hh - 0.5, 0)}
-                    fill={PALETTE[ci % PALETTE.length]}
-                  >
-                    <title>{`${d.label} · ${cat}: ${inr(v)}`}</title>
-                  </rect>
-                );
-              })}
-              {i % labelEvery === 0 && (
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 rounded-full"
+                  style={{
+                    background: on(c) ? colour(c, i) : "transparent",
+                    boxShadow: `inset 0 0 0 1.5px ${colour(c, i)}`,
+                  }}
+                />
+                <span className="text-ink/80">{c}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex" role="group" aria-label="Show as">
+          {(["chart", "table"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setView(v)}
+              aria-pressed={view === v}
+              className={`min-h-9 border px-3 text-xs ${
+                view === v
+                  ? "border-maroon bg-maroon text-cream"
+                  : "border-maroon/25 bg-white text-ink/70"
+              }`}
+            >
+              {v === "chart" ? "Chart" : "Table"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {view === "table" ? (
+        <div className="border-maroon/15 overflow-x-auto border bg-white/60">
+          <table className="w-full min-w-[30rem] text-left text-sm">
+            <thead className="text-olive/80 text-xs tracking-wider uppercase">
+              <tr>
+                <th className="px-3 py-2 font-normal">Day</th>
+                {categories.filter(on).map((c) => (
+                  <th key={c} className="px-3 py-2 text-right font-normal">
+                    {c}
+                  </th>
+                ))}
+                <th className="px-3 py-2 text-right font-normal">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...shown].reverse().map((d) => (
+                <tr key={d.day} className="border-maroon/10 border-t">
+                  <td className="px-3 py-2">{d.label}</td>
+                  {categories.filter(on).map((c) => (
+                    <td key={c} className="num px-3 py-2 text-right">
+                      {inr(d.segs.get(c) ?? 0)}
+                    </td>
+                  ))}
+                  <td className="num px-3 py-2 text-right font-semibold">
+                    {inr(sumOf(d))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="relative">
+          <svg
+            width={w}
+            height={h}
+            role="group"
+            aria-label={`Takings for each day, split by category. ${shown.length} day${shown.length === 1 ? "" : "s"}. Use the Table view for the same figures as text.`}
+            className="touch-manipulation select-none"
+          >
+            {Array.from(
+              { length: axis.ticks + 1 },
+              (_, i) => i * axis.step,
+            ).map((v) => (
+              <g key={v}>
+                <line
+                  x1={padL}
+                  x2={w - padR}
+                  y1={y(v)}
+                  y2={y(v)}
+                  stroke={FAINT}
+                />
                 <text
-                  x={cx}
-                  y={h - padB + 15}
-                  textAnchor="middle"
+                  x={padL - 6}
+                  y={y(v) + 4}
+                  textAnchor="end"
                   fontSize="10"
                   fill={MUTED}
                 >
-                  {d.label}
+                  {inrCompact(v)}
                 </text>
-              )}
-              <text
-                x={cx}
-                y={y(acc) - 4}
-                textAnchor="middle"
-                fontSize="10"
-                fontWeight="600"
-                fill={MAROON}
-              >
-                {bw >= 22 ? inrCompact(totals[i]) : ""}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      <ul className="text-ink/60 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        {categories.map((c, i) => (
-          <li key={c}>
-            <i
-              className="mr-1 inline-block size-2.5 align-middle"
-              style={{ background: PALETTE[i % PALETTE.length] }}
-            />
-            {c}
-          </li>
-        ))}
-      </ul>
+              </g>
+            ))}
+            {shown.map((d, i) => {
+              const cx = padL + slot * i + slot / 2;
+              const dayOn = active === d.day;
+              const dimDay = active !== null && !dayOn;
+              let acc = 0;
+              const total = sumOf(d);
+              return (
+                <g key={d.day}>
+                  {categories.map((cat, ci) => {
+                    const v = on(cat) ? (d.segs.get(cat) ?? 0) : 0;
+                    if (!v) return null;
+                    const top = y(acc + v);
+                    const hh = y(acc) - top;
+                    acc += v;
+                    const dimCat = hoverCat !== null && hoverCat !== cat;
+                    return (
+                      <rect
+                        key={cat}
+                        x={cx - bw / 2}
+                        y={top}
+                        width={bw}
+                        height={Math.max(hh - 2, 0)}
+                        fill={colour(cat, ci)}
+                        fillOpacity={dimDay || dimCat ? 0.3 : 1}
+                        style={{ transition: "fill-opacity 160ms ease" }}
+                      />
+                    );
+                  })}
+                  {dayOn && total > 0 && (
+                    <rect
+                      x={cx - bw / 2 - 1}
+                      y={y(total) - 1}
+                      width={bw + 2}
+                      height={y(0) - y(total) + 2}
+                      fill="none"
+                      stroke={INK}
+                      strokeWidth="1.5"
+                      pointerEvents="none"
+                    />
+                  )}
+                  {i % labelEvery === 0 && (
+                    <text
+                      x={cx}
+                      y={h - padB + 15}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fill={MUTED}
+                    >
+                      {d.label}
+                    </text>
+                  )}
+                  <text
+                    x={cx}
+                    y={y(total) - 4}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontWeight="600"
+                    fill={MAROON}
+                    opacity={dimDay ? 0.35 : 1}
+                  >
+                    {bw >= 22 ? inrCompact(total) : ""}
+                  </text>
+                  {/* A whole-column hit target, much easier to land on than a thin bar. */}
+                  <rect
+                    x={padL + slot * i}
+                    y={padT}
+                    width={slot}
+                    height={h - padT - padB}
+                    fill="transparent"
+                    tabIndex={0}
+                    role="button"
+                    aria-pressed={pinnedLive && pinned === d.day}
+                    aria-label={`${d.label}: ${inr(total)}${categories
+                      .filter((c) => on(c) && d.segs.get(c))
+                      .map((c) => `, ${c} ${inr(d.segs.get(c) ?? 0)}`)
+                      .join("")}`}
+                    style={{ outline: "none", cursor: "pointer" }}
+                    onPointerEnter={(e) => {
+                      if (!pinnedLive && e.pointerType === "mouse")
+                        setHover(d.day);
+                    }}
+                    onPointerLeave={() => setHover(null)}
+                    onFocus={() => setHover(d.day)}
+                    onBlur={() => setHover(null)}
+                    onClick={() => {
+                      setPinned((cur) => (cur === d.day ? null : d.day));
+                      setHover(d.day);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setPinned((cur) => (cur === d.day ? null : d.day));
+                      } else if (e.key === "Escape") setPinned(null);
+                    }}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+
+          {activeDay && callout && (
+            <div
+              role="status"
+              className="border-maroon/20 pointer-events-none absolute z-10 border bg-white px-3 py-2 text-xs shadow-[0_6px_18px_rgba(38,26,28,0.12)]"
+              style={{ left: callout.left, top: padT, width: cw }}
+            >
+              <div className="text-ink text-sm font-medium">
+                {activeDay.label}
+              </div>
+              <div className="num text-ink mt-0.5 text-sm font-medium">
+                {inr(sumOf(activeDay))}{" "}
+                <span className="text-ink/50 text-xs font-normal">
+                  {shareText(sumOf(activeDay), grand)} of the period
+                </span>
+              </div>
+              <ul className="mt-2 space-y-1">
+                {categories
+                  .map((c, i) => ({ c, i, v: activeDay.segs.get(c) ?? 0 }))
+                  .filter((r) => on(r.c) && r.v > 0)
+                  .sort((a, b) => b.v - a.v)
+                  .map((r) => (
+                    <li
+                      key={r.c}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ background: colour(r.c, r.i) }}
+                        />
+                        <span className="text-ink/70 truncate">{r.c}</span>
+                      </span>
+                      <span className="num text-ink/85 shrink-0 whitespace-nowrap">
+                        {inr(r.v)}{" "}
+                        <span className="text-ink/45">
+                          {shareText(r.v, sumOf(activeDay))}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-ink/45 mt-1 text-xs">
+            {pinnedLive
+              ? "Tap the day again to let go."
+              : "Hover or tap a day for its numbers."}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

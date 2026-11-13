@@ -380,6 +380,7 @@ function PosScreen() {
             reviews={reviewsApi.reviews}
             stalls={stallList.stalls ?? []}
             currentStall={stall?.name}
+            stock={stockApi.stock}
           />
         )}
         {view === "items" && (
