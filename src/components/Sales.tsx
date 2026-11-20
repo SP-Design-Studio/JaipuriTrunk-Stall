@@ -41,6 +41,7 @@ const tab = (on: boolean) =>
 
 export default function Sales({
   sales,
+  cancelled,
   templates,
   currentStall,
   stalls,
@@ -53,6 +54,8 @@ export default function Sales({
   onOpen,
 }: {
   sales: Sale[];
+  /** Bills staff cancelled, newest cancellation first. They are not in `sales`. */
+  cancelled: Sale[];
   templates: Templates | null;
   /** The stall bills are being recorded against now, if one has been started. */
   currentStall?: string;
@@ -72,7 +75,14 @@ export default function Sales({
   onOpen: (sale: Sale) => void;
 }) {
   const [view, setView] = useState<
-    "log" | "sold" | "days" | "stalls" | "stock" | "reviews" | "people"
+    | "log"
+    | "sold"
+    | "days"
+    | "stalls"
+    | "stock"
+    | "reviews"
+    | "people"
+    | "cancelled"
   >("log");
   const [verifying, setVerifying] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -412,7 +422,75 @@ export default function Sales({
           >
             Customers to message ({people.length})
           </button>
+          <button
+            onClick={() => setView("cancelled")}
+            className={tab(view === "cancelled")}
+          >
+            Cancelled
+            {cancelled.length > 0 && (
+              <span className="ml-1 opacity-70">({cancelled.length})</span>
+            )}
+          </button>
         </div>
+
+        {view === "cancelled" &&
+          (cancelled.length === 0 ? (
+            empty("No cancelled bills. Open a bill to cancel it.")
+          ) : (
+            <>
+              <p className="text-ink/60 text-sm">
+                {cancelled.length} cancelled bill
+                {cancelled.length === 1 ? "" : "s"}, worth{" "}
+                <b className="num">
+                  {inr(cancelled.reduce((n, s) => n + s.total, 0))}
+                </b>
+                . They are not counted in takings or analysis, and their pieces
+                went back into stock. Tap one to see it or restore it.
+              </p>
+              <ul className={list}>
+                {cancelled.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      onClick={() => onOpen(s)}
+                      className="hover:bg-petal/60 flex min-h-16 w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left sm:flex-nowrap"
+                    >
+                      <div className="w-full shrink-0 sm:w-52">
+                        <div className="text-sm font-semibold line-through decoration-1">
+                          {s.invoiceNo}
+                        </div>
+                        <div className="text-ink/45 text-xs">
+                          Sold {prettyDate(s.createdAt)},{" "}
+                          {prettyTime(s.createdAt)}
+                          {s.stall ? ` · ${s.stall.name}` : ""}
+                        </div>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm">
+                          {s.customerName || "Walk-in"}
+                        </div>
+                        <div className="text-loss truncate text-xs">
+                          Cancelled {prettyDate(s.cancelledAt!)},{" "}
+                          {prettyTime(s.cancelledAt!)}
+                          {s.cancelReason ? ` · ${s.cancelReason}` : ""}
+                        </div>
+                        <div className="text-ink/50 truncate text-xs">
+                          {s.lines
+                            .map(
+                              (l) =>
+                                `${l.name}${variantOf(l) ? ` (${variantOf(l)})` : ""} ×${l.qty}`,
+                            )
+                            .join(", ")}
+                        </div>
+                      </div>
+                      <div className="num ml-auto w-24 shrink-0 text-right text-sm font-semibold">
+                        {inr(s.total)}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ))}
 
         {view === "log" &&
           (shown.length === 0 ? (

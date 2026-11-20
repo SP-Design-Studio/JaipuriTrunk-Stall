@@ -107,6 +107,13 @@ export default function VerifyBill({ onClose }: { onClose: () => void }) {
         {out?.kind === "genuine" && (
           <div className="border-olive/40 bg-olive/10 space-y-1 border p-3 text-sm">
             <p className="text-olive font-semibold">✓ Matches our records</p>
+            {out.sale.cancelledAt && (
+              <p role="alert" className="text-loss font-semibold">
+                But this bill was CANCELLED
+                {out.sale.cancelReason ? ` (${out.sale.cancelReason})` : ""}. It
+                should not be honoured.
+              </p>
+            )}
             <p className="font-display text-maroon text-2xl">
               {inr(out.sale.total)}{" "}
               <span className="text-ink/60 text-sm">

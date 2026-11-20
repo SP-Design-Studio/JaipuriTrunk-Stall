@@ -210,3 +210,34 @@ export async function updateSalePhone(
   await save(d);
   return changed;
 }
+
+export async function setSaleCancelled(
+  id: string,
+  reason: string | null,
+): Promise<Sale | null> {
+  const d = await load();
+  const i = d.sales.findIndex((s) => s.id === id);
+  if (i < 0) return null;
+  const { cancelledAt: _a, cancelReason: _b, ...rest } = d.sales[i];
+  void _a;
+  void _b;
+  d.sales[i] =
+    reason === null
+      ? rest
+      : {
+          ...rest,
+          cancelledAt: new Date().toISOString(),
+          cancelReason: reason,
+        };
+  await save(d);
+  return d.sales[i];
+}
+
+export async function returnStock(back: Record<string, number>): Promise<void> {
+  const d = await load();
+  const stock = { ...d.stock };
+  for (const [id, qty] of Object.entries(back))
+    if (id in stock) stock[id] += qty;
+  d.stock = stock;
+  await save(d);
+}

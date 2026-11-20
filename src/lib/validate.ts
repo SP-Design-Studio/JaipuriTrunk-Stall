@@ -141,7 +141,36 @@ export function parseSale(
     paymentMode: body.paymentMode,
     ...(stall ? { stall } : {}),
   };
-  return { ok: true, sale: { ...input, ...totalsFor(lines, discount) } };
+  // A backup keeps which bills were cancelled. Anything else is never taken from the till.
+  let cancel: { cancelledAt: string; cancelReason?: string } | undefined;
+  if (restore && typeof body.cancelledAt === "string") {
+    const t = Date.parse(body.cancelledAt);
+    if (Number.isFinite(t))
+      cancel = {
+        cancelledAt: new Date(t).toISOString(),
+        ...(typeof body.cancelReason === "string" &&
+        body.cancelReason.trim() !== ""
+          ? {
+              cancelReason: body.cancelReason
+                .trim()
+                .slice(0, CANCEL_REASON_MAX),
+            }
+          : {}),
+      };
+  }
+  return {
+    ok: true,
+    sale: { ...input, ...totalsFor(lines, discount), ...(cancel ?? {}) },
+  };
+}
+
+export const CANCEL_REASON_MAX = 200;
+
+/** A cancel reason: required, trimmed, short. Null if it is missing or too long. */
+export function parseCancelReason(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t.length >= 2 && t.length <= CANCEL_REASON_MAX ? t : null;
 }
 
 const ID = /^[a-z0-9-]{1,40}$/i;

@@ -10,6 +10,7 @@ import {
   type Templates,
 } from "@/lib/messages";
 import { receiptBase } from "@/lib/receiptBase";
+import { prettyDate, prettyTime } from "@/lib/time";
 import type { Sale } from "@/lib/types";
 import Modal from "./Modal";
 import { useToast } from "./Toasts";
@@ -38,6 +39,7 @@ export default function ReceiptSheet({
   templates,
   onReviewAsked,
   onEditPhone,
+  onCancel,
   onClose,
 }: {
   sale: Sale;
@@ -46,6 +48,11 @@ export default function ReceiptSheet({
   onReviewAsked?: () => void;
   /** Opens the form to correct this bill's phone number. */
   onEditPhone?: (sale: Sale) => void;
+  /** Cancels this bill with a reason, or brings a cancelled one back (reason null). */
+  onCancel?: (
+    sale: Sale,
+    reason: string | null,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   /** True straight after a sale, so the close button reads "Next customer". */
   fresh: boolean;
   onClose: () => void;
@@ -53,6 +60,20 @@ export default function ReceiptSheet({
   const { ref, named, failed } = useReceiptFiles(sale);
   const toastOnce = useToast();
   const [note, setNote] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState("");
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const cancelled = Boolean(sale.cancelledAt);
+
+  async function run(why: string | null) {
+    if (!onCancel) return;
+    setWorking(true);
+    setProblem("");
+    const r = await onCancel(sale, why);
+    setWorking(false);
+    if (!r.ok) setProblem(r.message);
+  }
   const toast = toastOnce;
   useEffect(() => {
     if (failed)
@@ -124,7 +145,13 @@ export default function ReceiptSheet({
 
   return (
     <Modal
-      title={fresh ? "Sale saved" : sale.invoiceNo}
+      title={
+        cancelled
+          ? `Cancelled: ${sale.invoiceNo}`
+          : fresh
+            ? "Sale saved"
+            : sale.invoiceNo
+      }
       onClose={onClose}
       large
     >
@@ -133,8 +160,18 @@ export default function ReceiptSheet({
           className="max-h-[38dvh] overflow-y-auto bg-petal/60 p-3 md:max-h-[72dvh]"
           data-files-ready={ready}
         >
-          <div className="mx-auto w-[360px] max-w-full">
+          <div className="relative mx-auto w-[360px] max-w-full">
             <Receipt ref={ref} sale={sale} />
+            {cancelled && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center"
+              >
+                <span className="text-loss border-loss -rotate-12 border-4 px-4 py-1 text-4xl font-bold tracking-widest opacity-60">
+                  CANCELLED
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -145,115 +182,220 @@ export default function ReceiptSheet({
               open it again from Sales.
             </p>
           )}
-          <p className="text-olive/80 text-xs tracking-[0.18em] uppercase">
-            Send the receipt
-          </p>
-          {/* Where the device can share files (an iPad or phone), one Share button
+          {cancelled && (
+            <div className="border-loss/40 bg-loss/5 space-y-1 border p-3 text-sm">
+              <p className="text-loss font-semibold">
+                Cancelled {prettyDate(sale.cancelledAt!)},{" "}
+                {prettyTime(sale.cancelledAt!)}
+              </p>
+              <p className="text-ink/75">
+                {sale.cancelReason || "No reason was given."}
+              </p>
+              <p className="text-ink/55 text-xs">
+                It is not counted in takings or analysis, and its pieces went
+                back into stock. The bill number stays on record. The customer’s
+                link now says it was cancelled.
+              </p>
+              {onCancel && (
+                <button
+                  onClick={() => void run(null)}
+                  disabled={working}
+                  className="border-maroon/30 text-maroon hover:bg-petal mt-1 min-h-11 border px-4 text-sm font-semibold disabled:opacity-45"
+                >
+                  {working ? "Restoring…" : "Restore this bill"}
+                </button>
+              )}
+              {problem && (
+                <p role="alert" className="text-maroon text-xs">
+                  {problem}
+                </p>
+              )}
+            </div>
+          )}
+          {!cancelled && (
+            <>
+              <p className="text-olive/80 text-xs tracking-[0.18em] uppercase">
+                Send the receipt
+              </p>
+              {/* Where the device can share files (an iPad or phone), one Share button
               per file: its share sheet already has Save to Files and Print. Where it
               can't (a desktop browser), Share would only download, so the buttons
               say Download instead. */}
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                ["Image (PNG)", "png"],
-                ["PDF", "pdf"],
-              ] as const
-            ).map(([label, kind]) => (
-              <button
-                key={kind}
-                onClick={() => share(named?.[kind])}
-                disabled={!ready}
-                className={`${btn} bg-maroon text-cream hover:bg-maroon-deep`}
-              >
-                {!ready
-                  ? "Preparing…"
-                  : canShareFiles
-                    ? `Share ${label}`
-                    : `Download ${label}`}
-              </button>
-            ))}
-          </div>
-          {canShareFiles && (
-            <p className="text-ink/50 text-xs">
-              To keep a copy or print it, choose Save to Files or Print in the
-              share sheet.
-            </p>
-          )}
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["Image (PNG)", "png"],
+                    ["PDF", "pdf"],
+                  ] as const
+                ).map(([label, kind]) => (
+                  <button
+                    key={kind}
+                    onClick={() => share(named?.[kind])}
+                    disabled={!ready}
+                    className={`${btn} bg-maroon text-cream hover:bg-maroon-deep`}
+                  >
+                    {!ready
+                      ? "Preparing…"
+                      : canShareFiles
+                        ? `Share ${label}`
+                        : `Download ${label}`}
+                  </button>
+                ))}
+              </div>
+              {canShareFiles && (
+                <p className="text-ink/50 text-xs">
+                  To keep a copy or print it, choose Save to Files or Print in
+                  the share sheet.
+                </p>
+              )}
 
-          {onEditPhone && (
-            <div className="border-maroon/15 flex items-center justify-between gap-2 border-t pt-2 text-sm">
-              <span className="text-ink/70 min-w-0 truncate">
-                {sale.customerPhone
-                  ? `WhatsApp: ${sale.customerPhone}`
-                  : "No WhatsApp number"}
-              </span>
-              <button
-                onClick={() => onEditPhone(sale)}
-                className="text-maroon min-h-11 shrink-0 px-2 underline"
-              >
-                {sale.customerPhone ? "Edit number" : "Add number"}
-              </button>
-            </div>
-          )}
-          {!link && (
-            <p role="alert" className="text-maroon text-sm">
-              No receipt link: RECEIPT_SECRET isn’t set on this server. Add it
-              (32+ random characters) to the environment, restart or redeploy,
-              and new receipts will carry the link.
-            </p>
-          )}
-          {sale.customerPhone && (
-            <a
-              href={waLink(
-                sale.customerPhone,
-                receiptText(sale, link, templates, reviewLink),
+              {onEditPhone && (
+                <div className="border-maroon/15 flex items-center justify-between gap-2 border-t pt-2 text-sm">
+                  <span className="text-ink/70 min-w-0 truncate">
+                    {sale.customerPhone
+                      ? `WhatsApp: ${sale.customerPhone}`
+                      : "No WhatsApp number"}
+                  </span>
+                  <button
+                    onClick={() => onEditPhone(sale)}
+                    className="text-maroon min-h-11 shrink-0 px-2 underline"
+                  >
+                    {sale.customerPhone ? "Edit number" : "Add number"}
+                  </button>
+                </div>
               )}
-              className={`${btn} border-olive/40 text-olive hover:bg-olive/10 border`}
-            >
-              Open WhatsApp (sends the receipt link)
-            </a>
-          )}
-          {sale.customerPhone && (
-            <a
-              href={waWebLink(
-                sale.customerPhone,
-                receiptText(sale, link, templates, reviewLink),
+              {!link && (
+                <p role="alert" className="text-maroon text-sm">
+                  No receipt link: RECEIPT_SECRET isn’t set on this server. Add
+                  it (32+ random characters) to the environment, restart or
+                  redeploy, and new receipts will carry the link.
+                </p>
               )}
-              target="_blank"
-              rel="noreferrer"
-              className="text-ink/60 hover:text-ink block text-center text-xs underline"
-            >
-              WhatsApp app not opening? Use the web link
-            </a>
+              {sale.customerPhone && (
+                <a
+                  href={waLink(
+                    sale.customerPhone,
+                    receiptText(sale, link, templates, reviewLink),
+                  )}
+                  className={`${btn} border-olive/40 text-olive hover:bg-olive/10 border`}
+                >
+                  Open WhatsApp (sends the receipt link)
+                </a>
+              )}
+              {sale.customerPhone && (
+                <a
+                  href={waWebLink(
+                    sale.customerPhone,
+                    receiptText(sale, link, templates, reviewLink),
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-ink/60 hover:text-ink block text-center text-xs underline"
+                >
+                  WhatsApp app not opening? Use the web link
+                </a>
+              )}
+              {link && (
+                <button onClick={copyLink} className={outline}>
+                  Copy receipt link
+                </button>
+              )}
+              {/* The customer is also asked for a review when they open their bill;
+              this is for a nudge later, or if they skipped it. */}
+              {sale.customerPhone && reviewLink && (
+                <a
+                  href={waLink(
+                    sale.customerPhone,
+                    reviewText(sale, reviewLink, templates),
+                  )}
+                  onClick={() => {
+                    // Note that this customer was asked, so Sales can show it.
+                    void fetch("/api/review-request", {
+                      method: "POST",
+                      headers: { "content-type": "application/json" },
+                      body: JSON.stringify({ saleId: sale.id }),
+                      keepalive: true,
+                    })
+                      .then(() => onReviewAsked?.())
+                      .catch(() => {});
+                  }}
+                  className={`${btn} border-olive/40 text-olive hover:bg-olive/10 border`}
+                >
+                  Ask for a review on WhatsApp
+                </a>
+              )}
+            </>
           )}
-          {link && (
-            <button onClick={copyLink} className={outline}>
-              Copy receipt link
+          {!cancelled && onCancel && !cancelling && (
+            <button
+              onClick={() => setCancelling(true)}
+              className="text-loss min-h-11 w-full text-sm underline"
+            >
+              Cancel this bill
             </button>
           )}
-          {/* The customer is also asked for a review when they open their bill;
-              this is for a nudge later, or if they skipped it. */}
-          {sale.customerPhone && reviewLink && (
-            <a
-              href={waLink(
-                sale.customerPhone,
-                reviewText(sale, reviewLink, templates),
+          {!cancelled && cancelling && (
+            <div className="border-loss/40 space-y-2 border p-3">
+              <p className="text-sm font-semibold">Cancel {sale.invoiceNo}?</p>
+              <p className="text-ink/60 text-xs">
+                It stops counting in takings and analysis, and its pieces go
+                back into stock. The bill number is kept on record and you can
+                restore it later from Sales, Cancelled.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Customer changed their mind",
+                  "Wrong item or price",
+                  "Entered twice",
+                  "Test bill",
+                ].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setReason(r)}
+                    aria-pressed={reason === r}
+                    className={`min-h-9 border px-2.5 text-xs ${
+                      reason === r
+                        ? "border-maroon bg-maroon text-cream"
+                        : "border-maroon/25 bg-white text-ink/70"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={200}
+                placeholder="Why is it being cancelled?"
+                aria-label="Reason for cancelling"
+                className="border-maroon/25 min-h-11 w-full border bg-white px-3 text-sm"
+              />
+              {problem && (
+                <p role="alert" className="text-maroon text-xs">
+                  {problem}
+                </p>
               )}
-              onClick={() => {
-                // Note that this customer was asked, so Sales can show it.
-                void fetch("/api/review-request", {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ saleId: sale.id }),
-                  keepalive: true,
-                })
-                  .then(() => onReviewAsked?.())
-                  .catch(() => {});
-              }}
-              className={`${btn} border-olive/40 text-olive hover:bg-olive/10 border`}
-            >
-              Ask for a review on WhatsApp
-            </a>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => {
+                    setCancelling(false);
+                    setProblem("");
+                  }}
+                  className={`${btn} border-maroon/30 text-maroon border`}
+                >
+                  Keep the bill
+                </button>
+                <button
+                  onClick={() => void run(reason)}
+                  disabled={working || reason.trim().length < 2}
+                  className={`${btn} bg-loss text-cream`}
+                >
+                  {working ? "Cancelling…" : "Cancel bill"}
+                </button>
+              </div>
+            </div>
           )}
           <button
             onClick={onClose}

@@ -79,6 +79,10 @@ export type Sale = SaleInput & {
   /** The customer's review link for this bill (the receipt link + /review). */
   reviewPath?: string;
   verifyCode?: string;
+  /** When staff cancelled the bill. A cancelled bill keeps its number and stays on record, but is not counted. */
+  cancelledAt?: string;
+  /** Why it was cancelled, in staff's words. */
+  cancelReason?: string;
 };
 
 /** A buyer's review of one bill. */

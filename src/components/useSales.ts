@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Sale } from "@/lib/types";
 
 /**
@@ -34,7 +34,22 @@ const LEGACY = [
 ];
 
 export function useSales() {
-  const [sales, setSales] = useState<Sale[]>([]);
+  // Every bill, cancelled ones included. `sales` (what the till, Sales and Analysis
+  // work from) leaves the cancelled ones out, so nothing downstream counts them.
+  const [everything, setSales] = useState<Sale[]>([]);
+  const sales = useMemo(
+    () => everything.filter((s) => !s.cancelledAt),
+    [everything],
+  );
+  const cancelled = useMemo(
+    () =>
+      everything
+        .filter((s) => s.cancelledAt)
+        .sort((a, b) =>
+          (b.cancelledAt ?? "").localeCompare(a.cancelledAt ?? ""),
+        ),
+    [everything],
+  );
   const [conn, setConn] = useState<Connection>("unknown");
 
   /** Returns the list it fetched, or null if it could not. */
@@ -148,5 +163,53 @@ export function useSales() {
     [],
   );
 
-  return { sales, conn, refresh, save, clear, patch };
+  /** Cancels a bill (with a reason), or brings it back when `reason` is null. */
+  const setCancelled = useCallback(
+    async (
+      sale: Sale,
+      reason: string | null,
+    ): Promise<{ ok: true; sale: Sale } | { ok: false; message: string }> => {
+      try {
+        const res = await fetch("/api/sales/cancel", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(
+            reason === null
+              ? { saleId: sale.id, cancel: false }
+              : { saleId: sale.id, cancel: true, reason },
+          ),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          sale?: Sale;
+          error?: string;
+        };
+        if (!res.ok || !body.sale)
+          return {
+            ok: false,
+            message:
+              res.status === 401
+                ? "You have been signed out."
+                : (body.error ?? "Couldn’t update the bill."),
+          };
+        const updated = body.sale;
+        setSales((cur) => cur.map((s) => (s.id === updated.id ? updated : s)));
+        return { ok: true, sale: updated };
+      } catch {
+        return { ok: false, message: "No connection." };
+      }
+    },
+    [],
+  );
+
+  return {
+    sales,
+    cancelled,
+    everything,
+    conn,
+    refresh,
+    save,
+    clear,
+    patch,
+    setCancelled,
+  };
 }

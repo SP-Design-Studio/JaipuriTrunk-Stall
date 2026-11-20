@@ -42,6 +42,8 @@ type Row = {
   total: number;
   payment_mode: PaymentMode;
   stall?: Stall | null;
+  cancelled_at?: string | null;
+  cancel_reason?: string | null;
 };
 
 const toRow = (s: Sale): Row => ({
@@ -60,6 +62,11 @@ const toRow = (s: Sale): Row => ({
   // Left out when there is none, so a database that has not been given the
   // stall column yet still accepts sales from a till with no stalls set up.
   ...(s.stall ? { stall: s.stall } : {}),
+  // Only sent for a restored cancelled bill, so a database without the 0007
+  // columns still accepts every ordinary sale.
+  ...(s.cancelledAt
+    ? { cancelled_at: s.cancelledAt, cancel_reason: s.cancelReason ?? null }
+    : {}),
 });
 
 const fromRow = (r: Row): Sale => ({
@@ -76,6 +83,12 @@ const fromRow = (r: Row): Sale => ({
   total: r.total,
   paymentMode: r.payment_mode,
   ...(r.stall ? { stall: r.stall } : {}),
+  ...(r.cancelled_at
+    ? {
+        cancelledAt: r.cancelled_at,
+        ...(r.cancel_reason ? { cancelReason: r.cancel_reason } : {}),
+      }
+    : {}),
 });
 
 const MAX_TRIES = 8;
@@ -480,4 +493,38 @@ export async function updateSalePhone(
     changed.push(...others);
   }
   return changed;
+}
+
+/**
+ * Cancels a bill (reason given) or brings it back (reason null). The bill, its
+ * number and its money are untouched; only the two cancel columns change. Needs
+ * migration 0007. Returns the bill as it is now, or null if there is no such bill.
+ */
+export async function setSaleCancelled(
+  id: string,
+  reason: string | null,
+): Promise<Sale | null> {
+  const res = await fetch(
+    `${base()}/rest/v1/stall_sales?id=eq.${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: { ...headers(), prefer: "return=representation" },
+      body: JSON.stringify(
+        reason === null
+          ? { cancelled_at: null, cancel_reason: null }
+          : { cancelled_at: new Date().toISOString(), cancel_reason: reason },
+      ),
+    },
+  );
+  if (!res.ok)
+    throw new Error(`supabase responded ${res.status}: ${await res.text()}`);
+  const rows = (await res.json()) as Row[];
+  return rows[0] ? fromRow(rows[0]) : null;
+}
+
+/** Puts pieces back on counted items (a cancelled bill). Items nobody counts are left alone. */
+export async function returnStock(back: Record<string, number>): Promise<void> {
+  const now = await getStock();
+  for (const [itemId, qty] of Object.entries(back))
+    if (itemId in now) await setStock(itemId, now[itemId] + qty);
 }

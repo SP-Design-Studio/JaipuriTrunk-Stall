@@ -56,7 +56,17 @@ export default function Pos() {
 function PosScreen() {
   const router = useRouter();
   const toast = useToast();
-  const { sales, conn, refresh, save, clear, patch } = useSales();
+  const {
+    sales,
+    cancelled,
+    everything,
+    conn,
+    refresh,
+    save,
+    clear,
+    patch,
+    setCancelled,
+  } = useSales();
   const items = useCatalog();
   const qr = useUpiQr();
   const templates = useTemplates();
@@ -128,6 +138,21 @@ function PosScreen() {
       return "saved";
     }
     return "missing";
+  }
+
+  /** Cancels a bill, or brings it back; the open receipt then shows the new state. */
+  async function cancelBill(sale: Sale, reason: string | null) {
+    const r = await setCancelled(sale, reason);
+    if (!r.ok) return r;
+    setReceipt((cur) => (cur ? { ...cur, sale: r.sale } : cur));
+    toast.success(
+      reason === null
+        ? `${sale.invoiceNo} restored`
+        : `${sale.invoiceNo} cancelled`,
+    );
+    // Cancelling puts the pieces back into stock (and restoring takes them out).
+    void stockApi.refresh();
+    return { ok: true as const };
   }
 
   function closeReceipt() {
@@ -361,6 +386,7 @@ function PosScreen() {
         {view === "sales" && (
           <Sales
             sales={sales}
+            cancelled={cancelled}
             templates={templates.saved}
             currentStall={stall?.name}
             stalls={stallList.stalls ?? []}
@@ -398,7 +424,7 @@ function PosScreen() {
             qr={qr}
             stallList={stallList}
             templates={templates}
-            sales={sales}
+            sales={everything}
             onWiped={clear}
             onRestored={() => void refresh()}
           />
@@ -412,6 +438,7 @@ function PosScreen() {
             templates={templates.saved}
             onReviewAsked={() => void reviewsApi.refresh()}
             onEditPhone={setEditingPhone}
+            onCancel={cancelBill}
             onClose={closeReceipt}
           />
         )}
