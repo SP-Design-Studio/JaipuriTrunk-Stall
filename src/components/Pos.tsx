@@ -12,6 +12,15 @@ import ManageItems from "./ManageItems";
 import ReceiptSheet from "./ReceiptSheet";
 import Register from "./Register";
 import Analysis from "./Analysis";
+import Arrival from "./Arrival";
+import OpeningScreen from "./OpeningScreen";
+import { DEPART_KEY, arrivingNow, calmMotion, leaveNote } from "@/lib/fly";
+import { useHandOff } from "./Handover";
+import CountMoney from "./CountMoney";
+import Icon, { type IconName } from "./Icon";
+import { dayKey, todayKey } from "@/lib/time";
+import { greetingFor } from "@/lib/greeting";
+import { useRegisterTheme } from "@/lib/useRegisterTheme";
 import Sales from "./Sales";
 import SessionExpired from "./SessionExpired";
 import { ToastProvider, useToast } from "./Toasts";
@@ -53,9 +62,28 @@ export default function Pos() {
   );
 }
 
+/** Wraps a page so it eases in whenever you switch to it. */
+function Page({ children }: { children: React.ReactNode }) {
+  return <div className="page-in flex min-h-0 flex-1 flex-col">{children}</div>;
+}
+
 function PosScreen() {
   const router = useRouter();
   const toast = useToast();
+  /** Just signed in: the monogram flies into the header (see Arrival). */
+  const [arriving] = useState(arrivingNow);
+  const handOff = useHandOff();
+  /** Light or dark for the whole till, chosen in Settings. */
+  const [theme] = useRegisterTheme();
+  const [greeting, setGreeting] = useState(() => greetingFor(new Date()));
+  useEffect(() => {
+    // Keeps "Good morning" honest through the day.
+    const t = window.setInterval(
+      () => setGreeting(greetingFor(new Date())),
+      5 * 60_000,
+    );
+    return () => window.clearInterval(t);
+  }, []);
   const {
     sales,
     cancelled,
@@ -80,7 +108,7 @@ function PosScreen() {
   const [view, setView] = useState<
     "register" | "sales" | "analysis" | "items" | "settings"
   >("register");
-  /** Bumped after each sale: remounting is the whole "clear the till" logic. */
+  /** Bumped after each sale: the Register clears its bill when this changes. */
   const [till, setTill] = useState(0);
   const [receipt, setReceipt] = useState<{ sale: Sale; fresh: boolean } | null>(
     null,
@@ -90,7 +118,7 @@ function PosScreen() {
   async function onSave(sale: Sale): Promise<SaveResult> {
     const result = await save(sale);
     if (result.status === "saved") {
-      setReceipt({ sale: result.sale, fresh: true });
+      // The Register shows the sale as done for a beat, then asks for the receipt.
       toast.success(`Sale saved · ${result.sale.invoiceNo}`);
       // The server has lowered the counts; pick up the new numbers.
       void stockApi.refresh();
@@ -161,16 +189,21 @@ function PosScreen() {
   }
 
   async function signOut() {
+    // The monogram leaves the header for the middle of a maroon screen; the
+    // sign-in page then lands it back on its own monogram (see Handover). The
+    // session ends only AFTER that: while it plays, a refresh that got a "signed
+    // out" answer would throw up the lock screen and hide the header mid-flight.
+    if (!calmMotion() && leaveNote(DEPART_KEY))
+      await handOff.run(
+        document.querySelector<HTMLElement>("[data-till-mark]"),
+        "Closing the till",
+      );
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
     router.replace("/login");
   }
 
   if (items.phase === "loading") {
-    return (
-      <div className="bg-cream text-maroon/60 grid h-dvh place-items-center text-sm tracking-[0.2em] uppercase">
-        Opening the till…
-      </div>
-    );
+    return <OpeningScreen />;
   }
   if (items.phase === "notSetUp") {
     return (
@@ -226,9 +259,59 @@ function PosScreen() {
             : { warn: false, text: "Connected" };
 
   const nav = (on: boolean) =>
-    `inline-flex min-h-11 flex-1 items-center justify-center px-3 text-sm transition-colors sm:flex-none sm:px-5 ${
-      on ? "bg-petal text-maroon-deep" : "text-petal/80 hover:text-petal"
+    `relative inline-flex min-h-11 flex-1 items-center justify-center gap-2 px-3 text-[12px] font-medium tracking-[0.14em] uppercase transition-colors after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:origin-left after:bg-sage after:transition-transform after:duration-500 after:ease-[cubic-bezier(0.16,1,0.3,1)] sm:flex-none sm:px-4 ${
+      on
+        ? "text-cream after:scale-x-100"
+        : "text-petal/65 hover:text-cream after:scale-x-0"
     }`;
+
+  const today = (() => {
+    const k = todayKey();
+    const list = sales.filter((x) => dayKey(x.createdAt) === k);
+    return { total: list.reduce((n, x) => n + x.total, 0), bills: list.length };
+  })();
+
+  const tabs: {
+    id: typeof view;
+    label: string;
+    icon: IconName;
+    go: () => void;
+  }[] = [
+    {
+      id: "register",
+      label: "Register",
+      icon: "bag",
+      go: () => setView("register"),
+    },
+    {
+      id: "sales",
+      label: "Sales",
+      icon: "receipt",
+      go: () => {
+        setView("sales");
+        void refresh();
+        void stockApi.refresh();
+        void reviewsApi.refresh();
+      },
+    },
+    {
+      id: "analysis",
+      label: "Analysis",
+      icon: "chart",
+      go: () => {
+        setView("analysis");
+        void refresh();
+        void reviewsApi.refresh();
+      },
+    },
+    { id: "items", label: "Items", icon: "box", go: () => setView("items") },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: "sliders",
+      go: () => setView("settings"),
+    },
+  ];
 
   /** After signing in again, pick up anything that changed while locked. */
   function onSignedIn() {
@@ -239,120 +322,118 @@ function PosScreen() {
   }
 
   return (
-    <>
+    <div data-theme={theme} className="contents">
       {session.signedOut && <SessionExpired onSignedIn={onSignedIn} />}
       <div
         // Hidden and unreachable while locked, but still mounted, so a bill being
         // rung up survives the sign-in.
         inert={session.signedOut}
         aria-hidden={session.signedOut}
-        className={`bg-cream text-ink fixed inset-0 flex flex-col overflow-clip ${session.signedOut ? "invisible" : ""}`}
+        className={`${arriving ? "" : "till-enter"} bg-cream text-ink fixed inset-0 flex flex-col overflow-clip ${session.signedOut ? "invisible" : ""}`}
       >
-        <header className="bg-maroon-deep text-petal flex flex-wrap items-center justify-between gap-x-3 px-3 py-1 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-4 sm:py-2">
-          {/* Three equal-weight columns on wider screens, so the menu sits in the
-            exact middle whatever the widths of the name and the status on either side. */}
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="till-header till-bar text-petal flex flex-wrap items-center justify-between gap-x-4 px-3 py-1 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-5 sm:py-2.5">
+          {/* Three columns on wider screens, so the menu sits in the exact middle
+            whatever the widths of the name and the status on either side. */}
+          <div className="flex min-w-0 items-center gap-3.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/monogram-orange.png"
               alt=""
+              data-till-mark
               className="h-9 w-auto sm:h-11"
             />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/wordmark-orange.png"
-              alt={BUSINESS.name}
-              className="h-5 w-auto sm:h-6"
-            />
-            {stall ? (
-              <button
-                onClick={() => setView("settings")}
-                className="text-petal/80 hover:text-petal max-w-40 truncate text-xs tracking-[0.12em] uppercase underline-offset-4 hover:underline"
-                title="Current stall — tap to change in Settings"
-              >
-                {stall.name}
-              </button>
-            ) : (stallList.stalls?.length ?? 0) > 0 ? (
-              <button
-                onClick={() => setView("settings")}
-                className="max-w-40 truncate bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950"
-                title="Bills aren’t being recorded against any stall"
-              >
-                No stall started
-              </button>
-            ) : (
-              <span className="text-petal/60 hidden text-xs tracking-[0.2em] uppercase sm:inline">
-                Stall
-              </span>
-            )}
+            <div className="min-w-0 leading-tight">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/wordmark-orange.png"
+                alt={BUSINESS.name}
+                className="h-4 w-auto sm:h-[1.15rem]"
+              />
+              {/* A greeting and where the till is today: a little company for the day. */}
+              <p className="text-petal/60 mt-1.5 flex min-w-0 items-center gap-2 text-[11px] tracking-[0.1em]">
+                <span className="hidden shrink-0 sm:inline">{greeting}</span>
+                {stall ? (
+                  <button
+                    onClick={() => setView("settings")}
+                    className="text-cream hover:text-sage flex min-w-0 items-center gap-1.5 truncate font-medium tracking-[0.12em] uppercase transition-colors sm:before:mr-0.5 sm:before:text-petal/35 sm:before:content-['·']"
+                    title="Current stall — tap to change in Settings"
+                  >
+                    <span className="truncate">{stall.name}</span>
+                  </button>
+                ) : (stallList.stalls?.length ?? 0) > 0 ? (
+                  <button
+                    onClick={() => setView("settings")}
+                    className="max-w-40 truncate bg-amber-400 px-2 py-0.5 text-[11px] font-semibold text-amber-950"
+                    title="Bills aren’t being recorded against any stall"
+                  >
+                    No stall started
+                  </button>
+                ) : (
+                  <span className="text-petal/60 uppercase">Stall</span>
+                )}
+              </p>
+            </div>
           </div>
 
           <nav
             className="order-last flex w-full sm:order-none sm:w-auto sm:justify-self-center"
             aria-label="Sections"
           >
-            <button
-              onClick={() => setView("register")}
-              className={nav(view === "register")}
-            >
-              Register
-            </button>
-            <button
-              onClick={() => {
-                setView("sales");
-                void refresh();
-                void stockApi.refresh();
-                void reviewsApi.refresh();
-              }}
-              className={nav(view === "sales")}
-            >
-              Sales
-            </button>
-            <button
-              onClick={() => {
-                setView("analysis");
-                void refresh();
-                void reviewsApi.refresh();
-              }}
-              className={nav(view === "analysis")}
-            >
-              Analysis
-            </button>
-            <button
-              onClick={() => setView("items")}
-              className={nav(view === "items")}
-            >
-              Items
-            </button>
-            <button
-              onClick={() => setView("settings")}
-              className={nav(view === "settings")}
-            >
-              Settings
-            </button>
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                onClick={t.go}
+                aria-current={view === t.id ? "page" : undefined}
+                className={nav(view === t.id)}
+              >
+                <Icon name={t.icon} className="size-[18px]" />
+                <span className="hidden min-[420px]:inline">{t.label}</span>
+              </button>
+            ))}
           </nav>
 
-          <div className="flex items-center gap-1 sm:justify-self-end sm:gap-3">
+          <div className="flex items-center gap-2 sm:justify-self-end sm:gap-4">
+            {/* Today at a glance: opens the bills. */}
+            <button
+              onClick={tabs[1].go}
+              className="border-petal/15 hover:border-sage/60 hidden min-h-11 items-center gap-3 border px-3.5 text-left transition-colors lg:flex"
+              title="Today's takings. Tap for the bills."
+            >
+              <span className="text-petal/55 text-[10px] tracking-[0.22em] uppercase">
+                Today
+              </span>
+              <span className="font-display text-cream num text-lg leading-none">
+                <CountMoney value={today.total} />
+              </span>
+              <span className="text-petal/55 num text-xs">
+                {today.bills} {today.bills === 1 ? "bill" : "bills"}
+              </span>
+            </button>
             <button
               onClick={() =>
                 items.save.kind === "failed" ? items.retry() : void refresh()
               }
-              className={`inline-flex min-h-11 items-center gap-2 text-xs ${status.warn ? "text-blush" : "text-petal/70"}`}
+              className={`inline-flex min-h-11 items-center gap-2 text-xs ${status.warn ? "text-blush" : "text-petal/60"}`}
               aria-label={`${status.text}. Tap to check again.`}
             >
               <span
-                className={`size-2 rounded-full ${status.warn ? "bg-blush" : "bg-sage"}`}
+                className={`size-2 rounded-full ${status.warn ? "bg-blush" : "soft-pulse bg-sage"}`}
                 aria-hidden="true"
               />
-              <span className={status.warn ? "" : "hidden sm:inline"}>
+              <span className={status.warn ? "" : "hidden xl:inline"}>
                 {status.text}
               </span>
             </button>
+            {/* Sign out is something you must be able to find: a clear button, not a whisper. */}
             <button
               onClick={signOut}
-              className="text-petal/60 hover:text-petal min-h-11 px-1 text-xs"
+              className="border-petal/30 text-cream hover:border-sage hover:text-sage group inline-flex min-h-11 items-center gap-2 border px-3.5 text-[12px] font-medium tracking-[0.14em] uppercase transition-colors"
             >
-              Sign out
+              <Icon
+                name="logout"
+                className="size-[18px] transition-transform duration-300 group-hover:translate-x-0.5"
+              />
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
         </header>
@@ -364,7 +445,7 @@ function PosScreen() {
           className={`${view === "register" ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}
         >
           <Register
-            key={till}
+            till={till}
             catalog={items.catalog}
             qr={qr.image}
             stock={stockApi.stock}
@@ -380,54 +461,63 @@ function PosScreen() {
                 : undefined
             }
             onSave={onSave}
+            onReceipt={(sale) => setReceipt({ sale, fresh: true })}
             onCheck={onCheck}
           />
         </div>
         {view === "sales" && (
-          <Sales
-            sales={sales}
-            cancelled={cancelled}
-            templates={templates.saved}
-            currentStall={stall?.name}
-            stalls={stallList.stalls ?? []}
-            catalog={items.catalog}
-            stock={stockApi.stock}
-            reviews={reviewsApi.reviews}
-            reviewStatuses={reviewsApi.statuses}
-            onEditPhone={setEditingPhone}
-            onReviewAsked={() => void reviewsApi.refresh()}
-            onOpen={(sale) => setReceipt({ sale, fresh: false })}
-          />
+          <Page>
+            <Sales
+              sales={sales}
+              cancelled={cancelled}
+              templates={templates.saved}
+              currentStall={stall?.name}
+              stalls={stallList.stalls ?? []}
+              catalog={items.catalog}
+              stock={stockApi.stock}
+              reviews={reviewsApi.reviews}
+              reviewStatuses={reviewsApi.statuses}
+              onEditPhone={setEditingPhone}
+              onReviewAsked={() => void reviewsApi.refresh()}
+              onOpen={(sale) => setReceipt({ sale, fresh: false })}
+            />
+          </Page>
         )}
         {view === "analysis" && (
-          <Analysis
-            sales={sales}
-            catalog={items.catalog}
-            reviews={reviewsApi.reviews}
-            stalls={stallList.stalls ?? []}
-            currentStall={stall?.name}
-            stock={stockApi.stock}
-          />
+          <Page>
+            <Analysis
+              sales={sales}
+              catalog={items.catalog}
+              reviews={reviewsApi.reviews}
+              stalls={stallList.stalls ?? []}
+              currentStall={stall?.name}
+              stock={stockApi.stock}
+            />
+          </Page>
         )}
         {view === "items" && (
-          <ManageItems
-            catalog={items.catalog}
-            status={items.save}
-            onChange={items.update}
-            onRetry={items.retry}
-            stock={stockApi.stock}
-            onStock={(id, q) => void stockApi.set(id, q)}
-          />
+          <Page>
+            <ManageItems
+              catalog={items.catalog}
+              status={items.save}
+              onChange={items.update}
+              onRetry={items.retry}
+              stock={stockApi.stock}
+              onStock={(id, q) => void stockApi.set(id, q)}
+            />
+          </Page>
         )}
         {view === "settings" && (
-          <Settings
-            qr={qr}
-            stallList={stallList}
-            templates={templates}
-            sales={everything}
-            onWiped={clear}
-            onRestored={() => void refresh()}
-          />
+          <Page>
+            <Settings
+              qr={qr}
+              stallList={stallList}
+              templates={templates}
+              sales={everything}
+              onWiped={clear}
+              onRestored={() => void refresh()}
+            />
+          </Page>
         )}
 
         {receipt && (
@@ -466,6 +556,8 @@ function PosScreen() {
           />
         )}
       </div>
-    </>
+      <Arrival />
+      {handOff.overlay}
+    </div>
   );
 }

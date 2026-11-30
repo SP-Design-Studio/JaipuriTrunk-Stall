@@ -76,6 +76,16 @@ export function dayKey(iso: string | Date): string {
 
 export const todayKey = () => dayKey(new Date());
 
+/** "Thursday, 26 Nov" — a day's heading. */
+export function prettyDay(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: ZONE,
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+  }).format(new Date(iso));
+}
+
 export function prettyDate(iso: string): string {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: ZONE,

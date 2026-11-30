@@ -1,5 +1,7 @@
 "use client";
 
+import SectionHeading from "./SectionHeading";
+import CountMoney from "./CountMoney";
 import { useState } from "react";
 import { inr, shareText } from "@/lib/money";
 import type { StallStat } from "@/lib/stallStats";
@@ -118,6 +120,72 @@ export default function StallsView({
 
   return (
     <div className="space-y-5">
+      {/* All the stalls at a glance. */}
+      <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[
+          [
+            "Stalls",
+            <CountMoney key="n" plain value={stats.length} />,
+            `${withBills.length} with bills`,
+          ],
+          [
+            "Takings, all stalls",
+            <CountMoney
+              key="t"
+              value={stats.reduce((n, x) => n + x.takings, 0)}
+            />,
+            `${stats.reduce((n, x) => n + x.bills, 0)} bills`,
+          ],
+          [
+            "Profit, all stalls",
+            (() => {
+              const costed = stats.filter((x) => profitOf(x) !== null);
+              return costed.length ? (
+                <span
+                  key="p"
+                  className={
+                    costed.reduce((n, x) => n + (profitOf(x) ?? 0), 0) < 0
+                      ? "text-loss"
+                      : "text-gain"
+                  }
+                >
+                  {signed(costed.reduce((n, x) => n + (profitOf(x) ?? 0), 0))}
+                </span>
+              ) : (
+                <span key="p" className="text-ink/30">
+                  —
+                </span>
+              );
+            })(),
+            "after goods and stall costs",
+          ],
+          [
+            "Best per day",
+            <span key="b" className="truncate text-[1.3rem]">
+              {withBills.length
+                ? [...withBills].sort((x, y) => y.perDay - x.perDay)[0].name
+                : "—"}
+            </span>,
+            withBills.length
+              ? `${inr([...withBills].sort((x, y) => y.perDay - x.perDay)[0].perDay)} a selling day`
+              : "no bills yet",
+          ],
+        ].map(([t, v, sub]) => (
+          <div
+            key={t as string}
+            className="border-maroon/15 relative border bg-white/50 px-4 pt-5 pb-4 before:absolute before:top-0 before:left-4 before:h-0.5 before:w-8 before:bg-sage"
+          >
+            <div className="text-olive/80 text-[11px] font-medium tracking-[0.2em] uppercase">
+              {t}
+            </div>
+            <div className="font-display text-maroon num mt-2 truncate text-[1.7rem] leading-none">
+              {v}
+            </div>
+            <div className="text-ink/50 mt-2 text-xs">{sub}</div>
+          </div>
+        ))}
+      </div>
+
       <ChartCard
         title="Takings and costs by stall"
         note="Oldest at the top. The figure on the right is what was left after costs."
@@ -134,12 +202,12 @@ export default function StallsView({
       </ChartCard>
 
       <section className="space-y-2">
-        <h3 className="font-display text-maroon text-lg">Each stall</h3>
+        <SectionHeading>Each stall</SectionHeading>
         <div className="border-maroon/15 overflow-x-auto border bg-white/50">
           <table className="w-full min-w-[60rem] text-left text-sm">
             <thead className={head}>
               <tr>
-                <th className={`${th} sticky left-0 z-10 bg-[#fdf9f4]`}>
+                <th className={`${th} sticky left-0 z-10 bg-[var(--c-sticky)]`}>
                   Stall
                 </th>
                 <th className={`${th} text-right`}>Days</th>
@@ -157,7 +225,7 @@ export default function StallsView({
             <tbody className="divide-maroon/10 divide-y">
               {newest.map((s) => (
                 <tr key={s.name}>
-                  <td className="sticky left-0 z-10 bg-[#fdf9f4] px-3 py-2.5">
+                  <td className="sticky left-0 z-10 bg-[var(--c-sticky)] px-3 py-2.5">
                     <div className="font-semibold">{s.name}</div>
                     <div className="text-ink/45 text-xs">
                       {s.from ? prettyRange(s.from, s.to) : ""}
@@ -218,9 +286,7 @@ export default function StallsView({
 
       {withBills.length >= 2 && (
         <section className="space-y-2">
-          <h3 className="font-display text-maroon text-lg">
-            Compare two stalls
-          </h3>
+          <SectionHeading>Compare two stalls</SectionHeading>
           <div className="flex flex-wrap gap-2">
             {[
               ["First", a, (v: string) => setPick({ a: v, b })],

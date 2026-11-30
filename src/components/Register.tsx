@@ -4,21 +4,30 @@ import { useMemo, useState } from "react";
 import Image from "next/image";
 import { tilesOf, type Catalog, type Tile } from "@/lib/catalog";
 import { PHONE_HINT, normalizePhone } from "@/lib/phone";
-import { inr, lineTotal, totalsFor } from "@/lib/money";
+import { describeDiscount, inr, lineTotal, totalsFor } from "@/lib/money";
 import type { Discount, Line, PaymentMode, Sale, Stall } from "@/lib/types";
 import Modal from "./Modal";
 import StockBadge from "./StockBadge";
 import { useToast } from "./Toasts";
 import type { SaveResult } from "./useSales";
+import { prettyDate } from "@/lib/time";
+import { calmMotion } from "@/lib/fly";
+import { exitCollapse } from "@/lib/exitGhost";
+import { flyRememberedToBill, rememberTap } from "@/lib/flyToBill";
+import CountMoney from "./CountMoney";
+import Icon from "./Icon";
 
+// Fields are a hairline underline that darkens on focus, not a box: quieter, and
+// the form reads as one sheet of paper.
 const input =
-  "bg-cream border-maroon/25 focus:border-maroon w-full border px-3 py-2.5 text-base outline-none";
-const label = "text-olive/80 mb-1 block text-xs tracking-[0.18em] uppercase";
+  "placeholder:text-ink/30 focus:border-maroon w-full rounded-none border-0 border-b border-maroon/25 bg-transparent px-0 py-2.5 text-base outline-none transition-colors";
+const label =
+  "text-olive/80 mb-0.5 block text-[11px] font-medium tracking-[0.2em] uppercase";
 const chip = (on: boolean) =>
-  `inline-flex min-h-11 shrink-0 items-center border px-4 text-sm whitespace-nowrap transition-colors ${
+  `inline-flex min-h-11 shrink-0 items-center justify-center border px-4 text-sm font-medium tracking-wide whitespace-nowrap transition-[background-color,color,transform] active:scale-[0.97] ${
     on
       ? "bg-maroon border-maroon text-cream"
-      : "border-maroon/25 text-maroon hover:bg-petal"
+      : "border-maroon/25 text-maroon hover:bg-petal/70"
   }`;
 
 const wholeRupees = (raw: string) => {
@@ -31,7 +40,9 @@ export default function Register({
   qr,
   stock,
   stall,
+  till,
   onSave,
+  onReceipt,
   onCheck,
 }: {
   catalog: Catalog;
@@ -41,8 +52,12 @@ export default function Register({
   stock: Record<string, number> | null;
   /** The uploaded UPI QR: undefined while loading, null if none yet. */
   qr: string | null | undefined;
+  /** Bumped after each sale. The bill clears when it changes; the items, stock and search stay as they were. */
+  till: number;
   /** Resolves once the database has answered. The receipt opens only on "saved". */
   onSave: (sale: Sale) => Promise<SaveResult>;
+  /** Opens the receipt, once the sale has been shown as done. */
+  onReceipt: (sale: Sale) => void;
   /** Asks the database whether a sale landed. Used after a failure that may have. */
   onCheck: (sale: Sale) => Promise<"saved" | "missing" | "unknown">;
 }) {
@@ -61,6 +76,7 @@ export default function Register({
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("all");
   const [error, setError] = useState("");
+  const [today] = useState(() => prettyDate(new Date().toISOString()));
 
   /**
    * The sale being saved, held still. After a failed save the SAME sale (same id,
@@ -75,6 +91,10 @@ export default function Register({
     message: string;
     maybeSaved: boolean;
   } | null>(null);
+  /** The sale that has just been saved, while the "done" moment plays. */
+  const [done, setDone] = useState<Sale | null>(null);
+  /** The bill paper is being torn off, just before the receipt opens. */
+  const [tearing, setTearing] = useState(false);
   const locked = saving || frozen !== null;
 
   const [sizeFor, setSizeFor] = useState<Tile | null>(null);
@@ -91,6 +111,46 @@ export default function Register({
   const [customOpen, setCustomOpen] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
+
+  // "Next customer": clear the bill in place. Rebuilding the whole Register here
+  // used to replay every card's entrance and flash the stock; now only the bill
+  // changes, and a fresh slip prints in.
+  const [seenTill, setSeenTill] = useState(till);
+  const [epoch, setEpoch] = useState(0);
+  if (seenTill !== till) {
+    setSeenTill(till);
+    setEpoch((e) => e + 1);
+    setLines([]);
+    setDiscount({ kind: "none" });
+    setFlatText("");
+    setMode("UPI");
+    setQrOpen(false);
+    setBillOpen(false);
+    setCashIn("");
+    setName("");
+    setPhone("");
+    setMarketingOk(false);
+    setQuery("");
+    setError("");
+    setFrozen(null);
+    setSaving(false);
+    setFailure(null);
+    setDone(null);
+    setTearing(false);
+    setSizeFor(null);
+    setColorFor(null);
+    setPriceFor(null);
+    setPriceText("");
+    setCustomOpen(false);
+    setCustomName("");
+    setCustomPrice("");
+  }
+
+  /** The photo of each item, so a bill line looks like its card. */
+  const thumbs = useMemo(
+    () => new Map(tilesOf(catalog).map((t) => [t.id, t.src] as const)),
+    [catalog],
+  );
 
   const totals = totalsFor(lines, discount);
   const received = Number(cashIn) || 0;
@@ -136,6 +196,7 @@ export default function Register({
     itemId?: string,
   ) {
     if (!haveStock(itemId)) return;
+    flyRememberedToBill();
     const key = `${name}|${v.size ?? ""}|${v.color ?? ""}|${price}`;
     setLines((cur) => {
       const hit = cur.find((l) => l.key === key);
@@ -203,8 +264,19 @@ export default function Register({
     setFailure(null);
     const result = await onSave(sale);
     setSaving(false);
-    // Saved: the shell opens the receipt, and closing it clears this till.
-    if (result.status === "saved") return;
+    // Saved: show it as done for a beat, then the receipt opens, and closing the
+    // receipt clears this till.
+    if (result.status === "saved") {
+      setDone(result.sale);
+      if (calmMotion()) {
+        window.setTimeout(() => onReceipt(result.sale), 200);
+      } else {
+        // The total locks in, then the bill feeds back into its slot, then the receipt opens.
+        window.setTimeout(() => setTearing(true), 750);
+        window.setTimeout(() => onReceipt(result.sale), 1650);
+      }
+      return;
+    }
     setFailure({ message: result.message, maybeSaved: result.maybeSaved });
   }
 
@@ -258,98 +330,185 @@ export default function Register({
   const isPct = (v: number) => discount.kind === "pct" && discount.value === v;
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[1fr_360px] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[1fr_400px]">
+    <div className="reg-stage grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[1fr_400px] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[1fr_440px]">
       {/* ── Catalogue ─────────────────────────────────────────────── */}
       <section
         inert={locked}
-        className="flex min-h-0 flex-col md:col-start-1 md:row-start-1 md:border-r md:border-maroon/15"
+        className="flex min-h-0 flex-col md:col-start-1 md:row-start-1"
       >
-        <div className="space-y-3 p-3">
-          <div className="flex gap-2">
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search items"
-              inputMode="search"
-              className={input}
-              aria-label="Search items"
-            />
+        <div className="space-y-3 px-4 pt-4 md:px-8 md:pt-7">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="font-display text-[1.6rem] leading-none tracking-[-0.01em] text-[var(--on)] md:text-[2.1rem]">
+                The Trunk
+              </h2>
+              <p className="mt-2 text-[11px] tracking-[0.24em] text-[var(--on-soft)] uppercase">
+                {shown.length} piece{shown.length === 1 ? "" : "s"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-end gap-4">
+            <div className="relative flex-1">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="absolute bottom-3 left-0 size-4 text-[var(--on-soft)]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 4.5 4.5" />
+              </svg>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search the trunk"
+                inputMode="search"
+                className="focus:border-sage w-full border-[var(--on-line)] text-[var(--on)] placeholder:text-[var(--on-faint)] rounded-none border-0 border-b bg-transparent py-2.5 pl-7 text-base outline-none transition-colors"
+                aria-label="Search items"
+              />
+            </div>
             <button
               onClick={() => setCustomOpen(true)}
-              className={`${chip(false)} px-5`}
+              className="inline-flex border-[var(--on-line)] text-[var(--on)] hover:bg-[var(--on-hover)] min-h-11 shrink-0 items-center border px-4 text-sm font-medium tracking-wide transition-colors"
             >
               + Other item
             </button>
           </div>
-          <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
-            <button
-              onClick={() => setCat("all")}
-              className={chip(activeCat === "all")}
-            >
-              All
-            </button>
-            {catalog.categories.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => setCat(c.id)}
-                className={chip(activeCat === c.id)}
-              >
-                {c.title}
-              </button>
-            ))}
+          {/* Categories as quiet tabs: the active one carries a marigold rule. */}
+          <div className="-mx-4 flex gap-1 overflow-x-auto px-4 md:-mx-8 md:px-8">
+            {[{ id: "all", title: "All" }, ...catalog.categories].map((c) => {
+              const on = activeCat === c.id;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setCat(c.id)}
+                  aria-pressed={on}
+                  className={`relative min-h-11 shrink-0 px-3 text-sm tracking-wide whitespace-nowrap transition-colors ${
+                    on
+                      ? "font-semibold text-[var(--on)]"
+                      : "text-[var(--on-soft)] hover:text-[var(--on)]"
+                  }`}
+                >
+                  {c.title}
+                  <span
+                    aria-hidden="true"
+                    className={`bg-sage absolute inset-x-3 bottom-0 h-0.5 origin-left transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${on ? "scale-x-100" : "scale-x-0"}`}
+                  />
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-3 overflow-y-auto p-3 pt-0 sm:grid-cols-3 lg:grid-cols-4">
-          {shown.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => pick(item)}
-              disabled={
-                stock?.[item.id] !== undefined &&
-                stock[item.id] - inBill(item.id) <= 0
-              }
-              className="border-maroon/15 hover:border-maroon/50 active:bg-petal flex flex-col border bg-white/50 text-left transition-colors disabled:opacity-50"
-            >
-              <div className="bg-petal/50 relative aspect-square w-full">
-                {item.src?.startsWith("/api/") ? (
-                  // Uploaded photo: already tile-sized, served by our own API.
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={item.src}
-                    alt=""
-                    className="absolute inset-0 size-full object-contain"
-                  />
-                ) : item.src ? (
-                  <Image
-                    src={item.src}
-                    alt=""
-                    fill
-                    sizes="(min-width: 1024px) 14vw, 30vw"
-                    className="object-contain p-2"
-                  />
-                ) : (
-                  <span className="font-display text-maroon/40 absolute inset-0 grid place-items-center px-2 text-center text-sm">
-                    {item.name}
-                  </span>
-                )}
+        {/* Keyed on the category, so the cards rise in again when it changes. */}
+        <div
+          key={activeCat}
+          className="reg-grid grid min-h-0 flex-1 grid-cols-2 content-start gap-4 overflow-y-auto px-4 pt-5 pb-8 sm:grid-cols-3 md:gap-5 md:px-8 lg:grid-cols-4 xl:grid-cols-5"
+        >
+          {shown.map((item, idx) => {
+            const count = inBill(item.id);
+            const out =
+              stock?.[item.id] !== undefined && stock[item.id] - count <= 0;
+            return (
+              // The wrapper carries the entry rise; the button inside carries the
+              // hover lift, so the two never fight over `transform`.
+              <div
+                key={item.id}
+                className="reg-rise"
+                style={{ "--i": Math.min(idx, 14) } as React.CSSProperties}
+              >
+                <button
+                  onClick={(e) => {
+                    rememberTap(e.currentTarget);
+                    pick(item);
+                  }}
+                  disabled={out}
+                  data-zone="paper"
+                  data-in-bill={count > 0 ? "" : undefined}
+                  className="reg-card group relative flex w-full flex-col bg-[var(--card)] text-left active:scale-[0.985] disabled:grayscale"
+                >
+                  <div className="relative aspect-[5/4] w-full overflow-hidden bg-[var(--photo)]">
+                    {item.src?.startsWith("/api/") ? (
+                      // Uploaded photo: already tile-sized, served by our own API.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={item.src}
+                        alt=""
+                        className="absolute inset-0 size-full object-contain transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.05]"
+                      />
+                    ) : item.src ? (
+                      <Image
+                        src={item.src}
+                        alt=""
+                        fill
+                        sizes="(min-width: 1024px) 16vw, 30vw"
+                        className="object-contain p-3 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.05]"
+                      />
+                    ) : (
+                      <span className="font-display text-maroon/40 absolute inset-0 grid place-items-center px-2 text-center text-sm">
+                        {item.name}
+                      </span>
+                    )}
+                    {/* Which collection it belongs to, like a label on a catalogue plate. */}
+                    <span className="text-maroon/50 absolute top-3 left-3.5 max-w-[60%] truncate text-[10px] tracking-[0.2em] uppercase">
+                      {item.categoryTitle}
+                    </span>
+                    {/* On the bill already: a clear tick and how many. */}
+                    {count > 0 && (
+                      <span
+                        key={count}
+                        style={{ display: "inline-flex" }}
+                        className="reg-bump bg-maroon text-cream num absolute top-2.5 right-2.5 h-7 items-center gap-1 rounded-full pr-2.5 pl-2 text-xs font-semibold shadow-md"
+                      >
+                        <Icon name="check" className="size-3.5" />
+                        {count}
+                      </span>
+                    )}
+                    {/* On hover a + rises into the corner: the card says what a tap does. */}
+                    {!out && (
+                      <span
+                        aria-hidden="true"
+                        className="bg-maroon text-cream absolute right-3 bottom-3 grid size-9 translate-y-2 scale-90 place-items-center rounded-full opacity-0 shadow-md transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100"
+                      >
+                        <Icon name="plus" className="size-[18px]" />
+                      </span>
+                    )}
+                    {out && (
+                      <span className="text-maroon absolute inset-0 grid place-items-center bg-[var(--card)]/70 text-[11px] font-semibold tracking-[0.3em] uppercase">
+                        Sold out
+                      </span>
+                    )}
+                  </div>
+                  {/* On hover the strip fills with maroon from the left, as the buttons do. */}
+                  <div className="relative overflow-hidden px-3.5 pt-3 pb-3.5">
+                    <span
+                      aria-hidden="true"
+                      className="bg-maroon absolute inset-0 -translate-x-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0 group-disabled:hidden"
+                    />
+                    <div className="relative space-y-1.5">
+                      <div className="reg-name text-[0.95rem] leading-snug">
+                        {item.name}
+                      </div>
+                      {/* Price on the left, stock on the right, both easy to read. */}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="reg-price font-display num text-[1.35rem] leading-none">
+                          {item.price === null ? "Set price" : inr(item.price)}
+                        </span>
+                        {stock?.[item.id] !== undefined && (
+                          <StockBadge left={stock[item.id] - inBill(item.id)} />
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </button>
               </div>
-              <div className="p-2.5">
-                <div className="text-ink text-sm leading-snug">{item.name}</div>
-                {/* Price on the left, stock on the right, both easy to read. */}
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <span className="text-maroon text-lg leading-none font-bold">
-                    {item.price === null ? "Set price" : inr(item.price)}
-                  </span>
-                  {stock?.[item.id] !== undefined && (
-                    <StockBadge left={stock[item.id] - inBill(item.id)} />
-                  )}
-                </div>
-              </div>
-            </button>
-          ))}
+            );
+          })}
           {shown.length === 0 && (
-            <p className="text-ink/50 col-span-full py-10 text-center text-sm">
+            <p className="col-span-full py-10 text-center text-sm text-[var(--on-soft)]">
               {catalog.categories.some((c) => c.items.length > 0)
                 ? "Nothing matches. Use “+ Other item” to add it by hand."
                 : "The item list is empty. Add categories and items on the Items tab, or use “+ Other item” for a one-off."}
@@ -360,286 +519,502 @@ export default function Register({
 
       {/* ── Bill ──────────────────────────────────────────────────── */}
       {/* Phones: a bar under the items opens the bill as a full-screen sheet. */}
-      <div className="border-maroon/15 bg-cream border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden">
+      <div className="border-t border-[var(--on-line)] bg-[var(--bar)] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:hidden">
         <button
           onClick={() => setBillOpen(true)}
-          className="bg-maroon text-cream flex min-h-14 w-full items-center justify-between px-4 text-base font-semibold"
+          data-bill-target
+          className="bg-sage text-maroon-deep flex min-h-14 w-full items-center justify-between px-5 text-base font-semibold tracking-wide"
         >
           <span>
             View bill · {lines.reduce((n, l) => n + l.qty, 0)} item
             {lines.reduce((n, l) => n + l.qty, 0) === 1 ? "" : "s"}
           </span>
-          <span>{inr(totals.total)}</span>
+          <span className="font-display num text-xl">
+            <CountMoney value={totals.total} />
+          </span>
         </button>
       </div>
 
-      <section
-        className={`${billOpen ? "fixed inset-0 z-40 flex" : "hidden"} bg-cream md:bg-petal/40 min-h-0 flex-col md:static md:z-auto md:col-start-2 md:row-start-1 md:flex`}
-      >
-        <div className="border-maroon/15 flex items-center justify-between border-b px-2 md:hidden">
-          <button
-            onClick={() => setBillOpen(false)}
-            className="text-maroon min-h-12 px-3 text-sm font-semibold"
-          >
-            ← Items
-          </button>
-          <span className="font-display text-maroon pr-3 text-lg">Bill</span>
-        </div>
-        <div inert={locked} className="min-h-[88px] flex-1 overflow-y-auto p-3">
-          {lines.length === 0 ? (
-            <p className="text-ink/45 py-10 text-center text-sm">
-              Tap an item to start the bill.
-            </p>
-          ) : (
-            <ul className="divide-maroon/10 divide-y">
-              {lines.map((l) => (
-                <li key={l.key} className="flex items-center gap-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm leading-snug">{l.name}</div>
-                    <div className="text-ink/50 text-xs">
-                      {l.size ? `${l.size} · ` : ""}
-                      {inr(l.price)} each
-                    </div>
-                  </div>
-                  <div className="border-maroon/20 flex items-center border">
-                    <button
-                      onClick={() => setQty(l.key, -1)}
-                      aria-label={`One fewer ${l.name}`}
-                      className="hover:bg-petal size-11 text-lg"
-                    >
-                      −
-                    </button>
-                    <span className="w-7 text-center text-sm font-semibold">
-                      {l.qty}
-                    </span>
-                    <button
-                      onClick={() => setQty(l.key, 1)}
-                      aria-label={`One more ${l.name}`}
-                      className="hover:bg-petal size-11 text-lg"
-                    >
-                      +
-                    </button>
-                  </div>
-                  <div className="w-16 text-right text-sm font-semibold">
-                    {inr(lineTotal(l))}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
+      {/* The bill hangs from a feeder: a slot the paper retracts into when the sale is
+          done, and feeds out of for the next customer. On a phone it is just the sheet. */}
+      <div className="reg-feeder">
         <div
-          inert={locked}
-          className="border-maroon/15 min-h-0 flex-none space-y-3 overflow-y-auto border-t p-3 md:max-h-[58%]"
+          aria-hidden="true"
+          data-state={saving ? "busy" : done ? "done" : "idle"}
+          className="reg-slot hidden md:block"
         >
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className={label} htmlFor="c-name">
-                Name
-              </label>
-              <input
-                id="c-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={80}
-                placeholder="Required"
-                autoComplete="off"
-                className={input}
-              />
+          <span className="reg-led" />
+        </div>
+        <div className="reg-feed">
+          <section
+            key={epoch}
+            data-zone="paper"
+            className={`${epoch > 0 ? "reg-paper-in" : ""} ${billOpen ? "translate-y-0" : "invisible translate-y-full md:visible md:translate-y-0"} fixed inset-0 z-40 flex transition-[translate,visibility] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] md:transition-none ${tearing ? "reg-tear" : ""} reg-paper min-h-0 flex-col md:static md:z-auto md:flex md:h-full`}
+          >
+            <div className="border-maroon/15 flex items-center justify-between border-b px-2 md:hidden">
+              <button
+                onClick={() => setBillOpen(false)}
+                className="text-maroon min-h-12 px-3 text-sm font-semibold"
+              >
+                ← Items
+              </button>
+              <span className="font-display text-maroon pr-3 text-lg">
+                Bill
+              </span>
             </div>
-            <div>
-              <label className={label} htmlFor="c-phone">
-                WhatsApp
-              </label>
-              <input
-                id="c-phone"
-                value={phone}
-                onChange={(e) =>
-                  // Digits, "+", and the usual separators; the rest is dropped.
-                  setPhone(
-                    e.target.value.replace(/[^\d+\s\-().]/g, "").slice(0, 22),
-                  )
-                }
-                inputMode="tel"
-                type="tel"
-                placeholder="98765 43210 or +1 415…"
-                autoComplete="off"
-                className={input}
+            {/* On wider screens the bill is headed like the printed receipt. */}
+            <div className="border-maroon/25 hidden flex-col items-center border-b border-dashed px-5 pt-6 pb-4 text-center md:flex">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/monogram-black.png"
+                alt=""
+                className="h-9 w-auto opacity-85"
               />
-              {/* A quiet check as they type, so a slip is caught at the stall. */}
-              {phone.trim() !== "" && (
-                <p
-                  className={`mt-1 text-xs ${normalizePhone(phone) ? "text-ink/55" : "text-amber-700"}`}
-                >
-                  {(() => {
-                    const n = normalizePhone(phone);
-                    if (!n) return "Not a valid number yet";
-                    return n.startsWith("+")
-                      ? `International · ${n}`
-                      : "India · +91";
-                  })()}
-                </p>
+              <h2
+                data-bill-target
+                className="font-display text-maroon mt-2 inline-block text-2xl tracking-[0.04em]"
+              >
+                Bill
+              </h2>
+              <span className="text-ink/45 mt-1 text-[11px] tracking-[0.22em] uppercase">
+                {today} · {lines.reduce((n, l) => n + l.qty, 0)} item
+                {lines.reduce((n, l) => n + l.qty, 0) === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div
+              inert={locked}
+              className="min-h-[88px] flex-1 overflow-y-auto px-5 py-2"
+            >
+              {lines.length === 0 ? (
+                <div className="py-12 text-center">
+                  <span className="bg-petal/70 text-maroon/50 mx-auto grid size-14 place-items-center rounded-full">
+                    <Icon name="bag" className="size-6" />
+                  </span>
+                  <p className="font-display text-maroon/70 mt-4 text-lg">
+                    Nothing on the bill yet
+                  </p>
+                  <p className="text-ink/45 mt-1 text-sm">
+                    Tap an item to start the bill.
+                  </p>
+                </div>
+              ) : (
+                <ul className="divide-maroon/10 divide-y">
+                  {lines.map((l) => (
+                    <li
+                      key={l.key}
+                      ref={exitCollapse}
+                      className="reg-pop flex items-center gap-3 py-3.5"
+                    >
+                      {/* The piece itself, as on its card. */}
+                      <div className="bg-petal/70 grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg">
+                        {l.itemId && thumbs.get(l.itemId) ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={thumbs.get(l.itemId)}
+                            alt=""
+                            className="size-full object-contain p-0.5"
+                          />
+                        ) : (
+                          <Icon name="bag" className="text-maroon/40 size-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm leading-snug font-medium">
+                          {l.name}
+                        </div>
+                        {/* What was chosen, kept on the bill: size and colour. */}
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {l.size && (
+                            <span className="border-maroon/25 text-maroon rounded-md border px-1.5 py-0.5 text-[11px] leading-none">
+                              {l.size}
+                            </span>
+                          )}
+                          {l.color && (
+                            <span className="border-olive/40 text-olive rounded-md border px-1.5 py-0.5 text-[11px] leading-none">
+                              {l.color}
+                            </span>
+                          )}
+                          <span className="text-ink/50 num text-xs">
+                            {inr(l.price)} each
+                          </span>
+                        </div>
+                      </div>
+                      <div className="border-maroon/20 flex items-center rounded-xl border">
+                        <button
+                          onClick={() => setQty(l.key, -1)}
+                          aria-label={
+                            l.qty === 1
+                              ? `Remove ${l.name}`
+                              : `One fewer ${l.name}`
+                          }
+                          className="hover:bg-petal grid size-10 place-items-center rounded-lg"
+                        >
+                          <Icon
+                            name={l.qty === 1 ? "trash" : "minus"}
+                            className={`size-4 ${l.qty === 1 ? "text-loss" : ""}`}
+                          />
+                        </button>
+                        <span
+                          key={l.qty}
+                          className="reg-bump num w-6 text-center text-sm font-semibold"
+                        >
+                          {l.qty}
+                        </span>
+                        <button
+                          onClick={() => setQty(l.key, 1)}
+                          aria-label={`One more ${l.name}`}
+                          className="hover:bg-petal grid size-10 place-items-center rounded-lg"
+                        >
+                          <Icon name="plus" className="size-4" />
+                        </button>
+                      </div>
+                      <div className="font-display text-maroon num w-[4.5rem] text-right text-lg">
+                        {inr(lineTotal(l))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
-          </div>
-          <label className="text-ink/70 flex min-h-11 items-center gap-3 text-sm">
-            <input
-              type="checkbox"
-              checked={marketingOk}
-              onChange={(e) => setMarketingOk(e.target.checked)}
-              className="accent-maroon size-5"
-            />
-            They’re happy to hear about our launch
-          </label>
 
-          <div>
-            <div className="mb-1 flex items-baseline justify-between">
-              <span className={label}>Discount</span>
-              {totals.discountAmount > 0 && (
-                <span className="text-maroon text-sm">
-                  −{inr(totals.discountAmount)}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => choose({ kind: "none" })}
-                className={chip(discount.kind === "none")}
-              >
-                None
-              </button>
-              <button
-                onClick={() => choose({ kind: "pct", value: 5 })}
-                className={chip(isPct(5))}
-              >
-                5%
-              </button>
-              <button
-                onClick={() => choose({ kind: "pct", value: 10 })}
-                className={chip(isPct(10))}
-              >
-                10%
-              </button>
-              <button
-                onClick={() => choose({ kind: "round10" })}
-                className={chip(discount.kind === "round10")}
-              >
-                Round ₹10
-              </button>
-              <input
-                value={flatText}
-                onChange={(e) =>
-                  applyFlat(e.target.value.replace(/\D/g, "").slice(0, 7))
-                }
-                inputMode="numeric"
-                placeholder="₹ off"
-                aria-label="Rupees off"
-                className={`${input} !w-24`}
-              />
-            </div>
-          </div>
-
-          <div>
-            <span className={label}>Paid by</span>
-            <div className="grid grid-cols-2 gap-2">
-              {(["UPI", "Cash"] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  className={`${chip(mode === m)} justify-center`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-            {mode === "UPI" && (
-              <button
-                onClick={() => setQrOpen(true)}
-                disabled={!qr || totals.total <= 0}
-                className={`${chip(false)} mt-2 w-full justify-center disabled:opacity-45`}
-              >
-                {qr
-                  ? `Show UPI QR · ${inr(totals.total)}`
-                  : qr === null
-                    ? "No UPI QR yet — add it in Settings"
-                    : "Loading UPI QR…"}
-              </button>
-            )}
-            {mode === "Cash" && (
-              <div className="mt-2 flex items-center gap-3">
-                <input
-                  value={cashIn}
-                  onChange={(e) =>
-                    setCashIn(e.target.value.replace(/\D/g, "").slice(0, 7))
-                  }
-                  inputMode="numeric"
-                  placeholder="Cash received"
-                  aria-label="Cash received"
-                  className={input}
-                />
-                <div className="text-sm whitespace-nowrap">
-                  Change{" "}
-                  <strong className="text-olive">
-                    {inr(Math.max(0, received - totals.total))}
-                  </strong>
+            <div
+              inert={locked}
+              className="border-maroon/15 min-h-0 flex-none space-y-4 overflow-y-auto border-t px-5 py-4 md:max-h-[58%]"
+            >
+              <div className="grid grid-cols-2 gap-x-5 gap-y-2">
+                <div>
+                  <label className={label} htmlFor="c-name">
+                    Name
+                  </label>
+                  <div className="relative">
+                    <Icon
+                      name="user"
+                      className="text-ink/35 absolute bottom-3 left-0 size-4"
+                    />
+                    <input
+                      id="c-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      maxLength={80}
+                      placeholder="Required"
+                      autoComplete="off"
+                      className={`${input} pl-6`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={label} htmlFor="c-phone">
+                    WhatsApp
+                  </label>
+                  <div className="relative">
+                    <Icon
+                      name="phone"
+                      className="text-ink/35 absolute bottom-3 left-0 size-4"
+                    />
+                    <input
+                      id="c-phone"
+                      value={phone}
+                      onChange={(e) =>
+                        // Digits, "+", and the usual separators; the rest is dropped.
+                        setPhone(
+                          e.target.value
+                            .replace(/[^\d+\s\-().]/g, "")
+                            .slice(0, 22),
+                        )
+                      }
+                      inputMode="tel"
+                      type="tel"
+                      placeholder="98765 43210 or +1 415…"
+                      autoComplete="off"
+                      className={`${input} pl-6`}
+                    />
+                  </div>
+                  {/* A quiet check as they type, so a slip is caught at the stall. */}
+                  {phone.trim() !== "" && (
+                    <p
+                      className={`mt-1 text-xs ${normalizePhone(phone) ? "text-ink/55" : "text-amber-700"}`}
+                    >
+                      {(() => {
+                        const n = normalizePhone(phone);
+                        if (!n) return "Not a valid number yet";
+                        return n.startsWith("+")
+                          ? `International · ${n}`
+                          : "India · +91";
+                      })()}
+                    </p>
+                  )}
                 </div>
               </div>
-            )}
-          </div>
-        </div>
+              <label className="group text-ink/70 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={marketingOk}
+                  onChange={(e) => setMarketingOk(e.target.checked)}
+                  className="peer sr-only"
+                />
+                <span
+                  aria-hidden="true"
+                  className="bg-maroon/20 peer-checked:bg-maroon peer-focus-visible:outline-maroon relative h-6 w-11 shrink-0 rounded-full transition-colors duration-300 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:shadow after:transition-transform after:duration-300 after:ease-[cubic-bezier(0.34,1.56,0.64,1)] peer-checked:after:translate-x-5"
+                />
+                They’re happy to hear about our launch
+              </label>
 
-        {/* Pinned: the total and the button must never scroll out of reach.
+              <div>
+                <div className="mb-1 flex items-baseline justify-between">
+                  <span className={`${label} flex items-center gap-1.5`}>
+                    <Icon name="tag" className="size-3.5" />
+                    Discount
+                  </span>
+                  {totals.discountAmount > 0 && (
+                    <span className="text-maroon text-sm">
+                      −{inr(totals.discountAmount)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => choose({ kind: "none" })}
+                    className={chip(discount.kind === "none")}
+                  >
+                    None
+                  </button>
+                  <button
+                    onClick={() => choose({ kind: "pct", value: 5 })}
+                    className={chip(isPct(5))}
+                  >
+                    5%
+                  </button>
+                  <button
+                    onClick={() => choose({ kind: "pct", value: 10 })}
+                    className={chip(isPct(10))}
+                  >
+                    10%
+                  </button>
+                  <button
+                    onClick={() => choose({ kind: "round10" })}
+                    className={chip(discount.kind === "round10")}
+                  >
+                    Round ₹10
+                  </button>
+                  <input
+                    value={flatText}
+                    onChange={(e) =>
+                      applyFlat(e.target.value.replace(/\D/g, "").slice(0, 7))
+                    }
+                    inputMode="numeric"
+                    placeholder="₹ off"
+                    aria-label="Rupees off"
+                    className={`${input} !w-24`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <span className={`${label} mb-1.5 flex items-center gap-1.5`}>
+                  <Icon name="cash" className="size-3.5" />
+                  Paid by
+                </span>
+                <div className="border-maroon/25 relative grid grid-cols-2 overflow-hidden rounded-xl border">
+                  {/* The highlight slides between the two, instead of one going dark
+                  and the other light. */}
+                  <span
+                    aria-hidden="true"
+                    className="bg-maroon absolute inset-y-0 left-0 w-1/2 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                    style={{
+                      transform: mode === "Cash" ? "translateX(100%)" : "none",
+                    }}
+                  />
+                  {(["UPI", "Cash"] as const).map((m) => (
+                    <button
+                      key={m}
+                      onClick={() => setMode(m)}
+                      aria-pressed={mode === m}
+                      className={`relative z-10 flex min-h-12 items-center justify-center gap-2 text-sm font-medium tracking-wide transition-colors duration-300 ${
+                        mode === m ? "text-cream" : "text-maroon"
+                      }`}
+                    >
+                      <Icon
+                        name={m === "UPI" ? "qr" : "cash"}
+                        className="size-[18px]"
+                      />
+                      {m}
+                    </button>
+                  ))}
+                </div>
+                {mode === "UPI" && (
+                  <button
+                    onClick={() => setQrOpen(true)}
+                    disabled={!qr || totals.total <= 0}
+                    className={`${chip(false)} mt-2 w-full gap-2 disabled:opacity-45`}
+                  >
+                    <Icon name="qr" className="size-[18px]" />
+                    {qr
+                      ? `Show UPI QR · ${inr(totals.total)}`
+                      : qr === null
+                        ? "No UPI QR yet — add it in Settings"
+                        : "Loading UPI QR…"}
+                  </button>
+                )}
+                {mode === "Cash" && (
+                  <div className="reg-rise mt-2 flex items-center gap-3">
+                    <Icon
+                      name="cash"
+                      className="text-ink/35 -mr-1 size-5 shrink-0"
+                    />
+                    <input
+                      value={cashIn}
+                      onChange={(e) =>
+                        setCashIn(e.target.value.replace(/\D/g, "").slice(0, 7))
+                      }
+                      inputMode="numeric"
+                      placeholder="Cash received"
+                      aria-label="Cash received"
+                      className={input}
+                    />
+                    <div className="text-sm whitespace-nowrap">
+                      Change{" "}
+                      <strong className="text-olive">
+                        {inr(Math.max(0, received - totals.total))}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Pinned: the total and the button must never scroll out of reach.
             On an iPad in landscape the form above is taller than the panel,
             and "Complete sale" was the thing that fell off the bottom. */}
-        <div className="border-maroon/25 bg-cream flex-none space-y-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="flex items-baseline justify-between">
-            <span className="font-display text-ink text-lg">Total</span>
-            <span className="font-display text-maroon text-3xl">
-              {inr(totals.total)}
-            </span>
-          </div>
+            <div className="border-maroon/30 flex-none space-y-3 border-t border-dashed bg-[var(--paper)] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              {/* How the total is made up, so it is never a surprise. */}
+              {lines.length > 0 && (
+                <dl className="num border-maroon/15 space-y-1.5 border-b pb-3 text-sm">
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-ink/60">
+                      Subtotal · {lines.reduce((n, l) => n + l.qty, 0)}{" "}
+                      {lines.reduce((n, l) => n + l.qty, 0) === 1
+                        ? "item"
+                        : "items"}
+                    </dt>
+                    <dd>{inr(totals.subtotal)}</dd>
+                  </div>
+                  {totals.discountAmount > 0 && (
+                    <div className="text-loss flex justify-between gap-4">
+                      <dt>{describeDiscount(discount)}</dt>
+                      <dd>−{inr(totals.discountAmount)}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+              <div className="flex items-end justify-between">
+                <span className="text-olive/80 pb-1.5 text-[11px] font-medium tracking-[0.2em] uppercase">
+                  Total
+                </span>
+                <span
+                  className={`font-display text-maroon num relative text-4xl leading-none ${done ? "reg-glow" : ""}`}
+                >
+                  <CountMoney value={totals.total} />
+                  {/* On save, a rule draws itself under the total: it is locked in. */}
+                  <span
+                    aria-hidden="true"
+                    className="bg-sage absolute inset-x-0 -bottom-1.5 h-0.5 origin-left transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                    style={{ transform: done ? "scaleX(1)" : "scaleX(0)" }}
+                  />
+                </span>
+              </div>
 
-          {failure && (
-            <div
-              role="alert"
-              className="bg-blush/40 text-maroon-deep space-y-2 p-3 text-sm"
-            >
-              <p>
-                <strong>Not saved.</strong> {failure.message}{" "}
-                {failure.maybeSaved
-                  ? "It may or may not have gone through, so don’t take payment twice."
-                  : "Nothing was recorded."}
-              </p>
+              {failure && (
+                <div
+                  ref={exitCollapse}
+                  role="alert"
+                  className="bg-blush/40 text-maroon-deep space-y-2 p-3 text-sm"
+                >
+                  <p>
+                    <strong>Not saved.</strong> {failure.message}{" "}
+                    {failure.maybeSaved
+                      ? "It may or may not have gone through, so don’t take payment twice."
+                      : "Nothing was recorded."}
+                  </p>
+                  <button
+                    onClick={() => void editBill()}
+                    disabled={saving}
+                    className="underline disabled:opacity-50"
+                  >
+                    {failure.maybeSaved
+                      ? "Check, then edit the bill"
+                      : "Edit the bill"}
+                  </button>
+                </div>
+              )}
+              {error && (
+                <p
+                  ref={exitCollapse}
+                  role="alert"
+                  className="text-maroon text-sm"
+                >
+                  {error}
+                </p>
+              )}
               <button
-                onClick={() => void editBill()}
-                disabled={saving}
-                className="underline disabled:opacity-50"
+                onClick={complete}
+                disabled={saving || done !== null}
+                className={`${done ? "bg-gain" : "bg-maroon hover:bg-maroon-deep"} text-cream group relative flex min-h-14 w-full items-center justify-between overflow-hidden px-6 text-base font-medium tracking-wide transition-colors duration-500 active:scale-[0.99] disabled:opacity-100`}
               >
-                {failure.maybeSaved
-                  ? "Check, then edit the bill"
-                  : "Edit the bill"}
+                {done ? (
+                  <span className="reg-rise flex items-center gap-3">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      className="size-5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path className="reg-check" d="M3.5 10.5 8 15l8.5-9.5" />
+                    </svg>
+                    Sale saved · {inr(done.total)}
+                  </span>
+                ) : (
+                  <>
+                    <span className="flex items-center gap-3">
+                      {saving && (
+                        <span
+                          aria-hidden="true"
+                          className="border-cream/35 border-t-cream size-4 animate-spin rounded-full border-2"
+                        />
+                      )}
+                      {saving ? (
+                        "Saving…"
+                      ) : frozen ? (
+                        `${failure ? "Try saving again" : "Saved"} · ${inr(frozen.total)}`
+                      ) : (
+                        <>
+                          Complete sale · <CountMoney value={totals.total} />
+                        </>
+                      )}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="bg-cream/15 grid size-8 place-items-center rounded-full transition-transform duration-500 group-hover:translate-x-1"
+                    >
+                      <Icon name="arrow" className="size-4" />
+                    </span>
+                  </>
+                )}
+                {/* While saving, a thin light runs along the bottom edge. */}
+                {saving && (
+                  <span
+                    aria-hidden="true"
+                    className="opening-line absolute inset-x-0 bottom-0 h-0.5"
+                  />
+                )}
               </button>
             </div>
-          )}
-          {error && (
-            <p role="alert" className="text-maroon text-sm">
-              {error}
-            </p>
-          )}
-          <button
-            onClick={complete}
-            disabled={saving}
-            className="bg-maroon text-cream hover:bg-maroon-deep inline-flex min-h-14 w-full items-center justify-center text-base font-semibold tracking-wide transition-colors disabled:opacity-60"
-          >
-            {saving
-              ? "Saving…"
-              : frozen
-                ? `${failure ? "Try saving again" : "Saved"} · ${inr(frozen.total)}`
-                : `Complete sale · ${inr(totals.total)}`}
-          </button>
+          </section>
         </div>
-      </section>
+      </div>
 
       {/* ── Pickers ───────────────────────────────────────────────── */}
       {sizeFor && (

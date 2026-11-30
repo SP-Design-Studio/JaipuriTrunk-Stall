@@ -1,5 +1,6 @@
 "use client";
 
+import { exitToast } from "@/lib/exitGhost";
 import {
   createContext,
   useCallback,
@@ -89,8 +90,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
+            ref={exitToast}
             role={t.kind === "error" ? "alert" : "status"}
-            className={`pointer-events-auto flex w-full max-w-md items-start gap-3 px-4 py-3 text-sm shadow-xl ${LOOK[t.kind].box}`}
+            className={`toast-in pointer-events-auto flex w-full max-w-md items-start gap-3 px-4 py-3 text-sm shadow-xl ${LOOK[t.kind].box}`}
           >
             <span
               aria-label={LOOK[t.kind].label}

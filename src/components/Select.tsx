@@ -1,5 +1,6 @@
 "use client";
 
+import { exitPop } from "@/lib/exitGhost";
 import { useEffect, useId, useRef, useState } from "react";
 
 export type Option = { value: string; label: string };
@@ -151,49 +152,54 @@ export default function Select({
         </svg>
       </button>
       {open && (
-        <ul
-          ref={list}
-          id={`${id}-list`}
-          role="listbox"
-          aria-label={label}
-          className={`border-maroon/30 bg-cream absolute z-40 max-h-64 min-w-full overflow-y-auto border shadow-[0_10px_28px_-8px_rgba(118,33,54,0.35)] ${up ? "bottom-full mb-1" : "top-full mt-1"} ${align === "right" ? "right-0" : "left-0"}`}
+        <div
+          ref={exitPop}
+          className={`absolute z-40 min-w-full ${up ? "bottom-full mb-1" : "top-full mt-1"} ${align === "right" ? "right-0" : "left-0"}`}
         >
-          {options.map((o, i) => {
-            const on = i === selected;
-            return (
-              <li
-                key={o.value}
-                id={`${id}-${i}`}
-                data-i={i}
-                role="option"
-                aria-selected={on}
-                // Keep focus on the button; a tap picks.
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => pick(i)}
-                onPointerMove={() => setActive(i)}
-                className={`flex min-h-11 cursor-pointer items-center justify-between gap-4 px-3 text-sm whitespace-nowrap ${i === active ? "bg-petal" : ""} ${on ? "text-maroon font-semibold" : "text-ink"}`}
-              >
-                <span>{o.label}</span>
-                {on && (
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 13 13"
-                    aria-hidden="true"
-                    className="text-sage shrink-0"
-                  >
-                    <path
-                      d="m2.5 6.75 2.75 2.75 5.25-6"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    />
-                  </svg>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+          <ul
+            ref={list}
+            id={`${id}-list`}
+            role="listbox"
+            aria-label={label}
+            className="pop-in border-maroon/30 bg-cream max-h-64 w-full overflow-y-auto border shadow-[0_10px_28px_-8px_rgba(118,33,54,0.35)]"
+          >
+            {options.map((o, i) => {
+              const on = i === selected;
+              return (
+                <li
+                  key={o.value}
+                  id={`${id}-${i}`}
+                  data-i={i}
+                  role="option"
+                  aria-selected={on}
+                  // Keep focus on the button; a tap picks.
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => pick(i)}
+                  onPointerMove={() => setActive(i)}
+                  className={`flex min-h-11 cursor-pointer items-center justify-between gap-4 px-3 text-sm whitespace-nowrap ${i === active ? "bg-petal" : ""} ${on ? "text-maroon font-semibold" : "text-ink"}`}
+                >
+                  <span>{o.label}</span>
+                  {on && (
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 13 13"
+                      aria-hidden="true"
+                      className="text-sage shrink-0"
+                    >
+                      <path
+                        d="m2.5 6.75 2.75 2.75 5.25-6"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      />
+                    </svg>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );

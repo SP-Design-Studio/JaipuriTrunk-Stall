@@ -1,0 +1,243 @@
+/*
+ * The sign-in screen. Two halves: a maroon showcase where the products drift past
+ * slowly, as if being unpacked from the trunk, and a quiet cream panel with the
+ * form. With reduced motion everything is simply there and nothing moves.
+ */
+
+.showcase {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--color-maroon);
+}
+
+/* A fine paper grain over the maroon, so it reads as material, not a flat fill. */
+.showcase::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.09;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* The stickers: each floats a little, and the picture itself peels on, landing slightly
+   large and turned, then settling. */
+.parallax {
+  position: absolute;
+  z-index: 2;
+}
+
+.float {
+  animation: float 9s ease-in-out infinite alternate;
+  animation-delay: calc(var(--d, 0) * -9ms);
+}
+
+@keyframes float {
+  from {
+    transform: translateY(-5px) rotate(-0.4deg);
+  }
+  to {
+    transform: translateY(6px) rotate(0.5deg);
+  }
+}
+
+.peel {
+  display: block;
+  width: 100%;
+  height: auto;
+  transform: rotate(var(--r, 0deg));
+  filter: drop-shadow(0 24px 30px rgba(20, 6, 10, 0.5));
+  animation: peel 1100ms cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0ms) backwards;
+}
+
+@keyframes peel {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.9) rotate(calc(var(--r, 0deg) * 2.2));
+  }
+}
+
+/* The headline reveals one line at a time: each line has its own mask and the words
+   rise out of it. */
+.line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+
+.lineIn {
+  display: block;
+  transform: translateY(108%);
+  animation: line-in 1100ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 130ms + 250ms);
+}
+
+@keyframes line-in {
+  to {
+    transform: none;
+  }
+}
+
+.rule {
+  height: 1px;
+  background: rgba(251, 243, 234, 0.28);
+  transform-origin: left;
+  animation: rule-draw 1600ms cubic-bezier(0.65, 0, 0.35, 1) 900ms backwards;
+}
+
+@keyframes rule-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Entry: the form's parts rise in one after another. */
+.rise {
+  opacity: 0;
+  transform: translateY(14px);
+  animation: rise 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 70ms + 120ms);
+}
+
+.fade {
+  opacity: 0;
+  animation: fade 1400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes rise {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade {
+  to {
+    opacity: 1;
+  }
+}
+
+/* A field: a label above, a hairline below that fills with marigold on focus. */
+.field {
+  position: relative;
+}
+
+.field::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--color-sage);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 500ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.field:focus-within::after {
+  transform: scaleX(1);
+}
+
+.input {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid rgba(118, 33, 54, 0.25);
+  background: transparent;
+  padding: 0.7rem 0 0.75rem;
+  font-size: 1.0625rem;
+  color: var(--color-ink);
+  outline: none;
+  border-radius: 0;
+}
+
+/* Safari and Chrome paint autofilled fields yellow-blue; keep them on cream. */
+.input:-webkit-autofill,
+.input:-webkit-autofill:hover,
+.input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-ink);
+  box-shadow: 0 0 0 100px var(--color-cream) inset;
+  transition: background-color 9999s;
+}
+
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  border: 2px solid rgba(251, 243, 234, 0.35);
+  border-top-color: var(--color-cream);
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .column,
+  .spinner {
+    animation: none;
+  }
+  .rise,
+  .fade {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
+  .field::after {
+    transition: none;
+  }
+}
+
+/* Arriving from the till: the form's entrance waits until the maroon begins to lift. */
+:global(html[data-handover-hold]) .rise,
+:global(html[data-handover-hold]) .fade {
+  animation-play-state: paused;
+}
+
+/* A field with an icon at its left. */
+.withIcon {
+  padding-left: 1.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float,
+  .peel {
+    animation: none;
+  }
+  .lineIn {
+    animation: none;
+    transform: none;
+  }
+  .rule {
+    animation: none;
+  }
+}
+
+/* An empty form pressed: the button gives a short sideways shake. */
+.shake {
+  animation: shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shake {
+    animation: none;
+  }
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import OpeningScreen from "./OpeningScreen";
 
 /**
  * Rendered only in the browser. The till reads `window` and `document` as soon
@@ -10,11 +11,7 @@ import dynamic from "next/dynamic";
  */
 const Pos = dynamic(() => import("./Pos"), {
   ssr: false,
-  loading: () => (
-    <div className="bg-cream text-maroon/60 grid h-dvh place-items-center text-sm tracking-[0.2em] uppercase">
-      Opening the till…
-    </div>
-  ),
+  loading: () => <OpeningScreen />,
 });
 
 export default function PosShell() {

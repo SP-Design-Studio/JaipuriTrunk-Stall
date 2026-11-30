@@ -1,5 +1,10 @@
 "use client";
 
+import PageHeader from "./PageHeader";
+import CountMoney from "./CountMoney";
+import Icon from "./Icon";
+import StockBadge from "./StockBadge";
+import { exitCollapse } from "@/lib/exitGhost";
 import { deleteItemPhoto, uploadItemPhoto } from "./photo";
 import { useState } from "react";
 import {
@@ -25,7 +30,9 @@ const label = "text-olive/80 mb-1 block text-xs tracking-[0.18em] uppercase";
 const ghost =
   "border-maroon/30 text-maroon hover:bg-petal inline-flex min-h-11 items-center justify-center border px-4 text-sm transition-colors";
 const danger =
-  "text-maroon/70 hover:text-maroon hover:bg-petal inline-flex size-11 shrink-0 items-center justify-center text-xl leading-none transition-colors";
+  "text-ink/50 hover:text-loss hover:bg-petal inline-flex size-11 shrink-0 items-center justify-center transition-colors";
+const tinyLabel =
+  "text-ink/45 mb-1 block text-[10px] tracking-[0.2em] uppercase";
 
 /**
  * A text box that edits a draft and commits on blur or Enter.
@@ -379,6 +386,22 @@ export default function ManageItems({
   const toast = useToast();
 
   const total = catalog.categories.reduce((n, c) => n + c.items.length, 0);
+  const [help, setHelp] = useState(false);
+
+  // The catalogue at a glance: what is counted, what it is worth, what needs a look.
+  const glance = (() => {
+    const counted = catalog.categories
+      .flatMap((c) => c.items)
+      .filter((i) => stock?.[i.id] !== undefined);
+    const left = (id: string) => stock?.[id] ?? 0;
+    return {
+      counted: counted.length,
+      pieces: counted.reduce((n, i) => n + left(i.id), 0),
+      worth: counted.reduce((n, i) => n + (i.cost ?? 0) * left(i.id), 0),
+      low: counted.filter((i) => left(i.id) > 0 && left(i.id) <= 3).length,
+      out: counted.filter((i) => left(i.id) <= 0).length,
+    };
+  })();
 
   const patchCategory = (id: string, patch: Partial<CatalogCategory>) =>
     onChange({
@@ -495,29 +518,103 @@ export default function ManageItems({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <div className="mx-auto max-w-3xl space-y-5 pb-10">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-ink/60 text-sm">
-            Prices left empty are asked for at the till. Type a stock number to
-            count an item down as it sells; leave it empty to not count it. A
-            category or item with sizes or colours asks for them when it is
-            tapped. Sizes come from the size options below; an item can use a
-            different one, its own list, or none. Removing something only
-            changes what the register offers; past receipts keep what they sold
-            for.
-          </p>
+      <div className="stagger mx-auto max-w-5xl space-y-5 pb-10">
+        <PageHeader title="Items" note="The trunk's catalogue and stock">
+          {/* Saving is quiet: a dot and a word, and a retry only when it fails. */}
           {status.kind === "failed" ? (
-            <span role="alert" className="text-maroon text-xs font-semibold">
+            <span role="alert" className="text-loss text-xs font-semibold">
               Not saved: {status.message}.{" "}
               <button onClick={onRetry} className="underline">
                 Try again
               </button>
             </span>
           ) : (
-            <span role="status" className="text-ink/50 text-xs">
+            <span
+              role="status"
+              className="text-ink/55 flex items-center gap-2 text-xs"
+            >
+              <span
+                aria-hidden="true"
+                className={`size-1.5 rounded-full ${status.kind === "saving" ? "bg-sage soft-pulse" : "bg-gain"}`}
+              />
               {status.kind === "saving" ? "Saving…" : "Saved to the cloud"}
             </span>
           )}
+        </PageHeader>
+
+        {/* The catalogue at a glance. */}
+        <div className="stagger grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            [
+              "Items",
+              <CountMoney key="i" plain value={total} />,
+              `${catalog.categories.length} ${catalog.categories.length === 1 ? "category" : "categories"}`,
+            ],
+            [
+              "Pieces in stock",
+              <CountMoney key="p" plain value={glance.pieces} />,
+              `${glance.counted} ${glance.counted === 1 ? "item" : "items"} counted`,
+            ],
+            [
+              "Stock at cost",
+              <CountMoney key="w" value={glance.worth} />,
+              "needs a cost price on each",
+            ],
+            [
+              "Needs a look",
+              <CountMoney key="n" plain value={glance.low + glance.out} />,
+              `${glance.low} low · ${glance.out} sold out`,
+            ],
+          ].map(([t, v, sub]) => (
+            <div
+              key={t as string}
+              className="border-maroon/15 relative border bg-white/50 px-4 pt-5 pb-4 before:absolute before:top-0 before:left-4 before:h-0.5 before:w-8 before:bg-sage"
+            >
+              <div className="text-olive/80 text-[11px] font-medium tracking-[0.2em] uppercase">
+                {t}
+              </div>
+              <div
+                className={`font-display num mt-2 text-[1.7rem] leading-none ${t === "Needs a look" && glance.low + glance.out > 0 ? "text-loss" : "text-maroon"}`}
+              >
+                {v}
+              </div>
+              <div className="text-ink/50 mt-2 text-xs">{sub}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* How it works: one line, with the full explanation a tap away. */}
+        <div className="border-maroon/15 border-y">
+          <button
+            onClick={() => setHelp((h) => !h)}
+            aria-expanded={help}
+            className="text-ink/65 hover:text-maroon flex min-h-12 w-full items-center justify-between text-sm transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <Icon name="star" className="size-[18px]" />
+              How prices, stock, sizes and colours work
+            </span>
+            <Icon
+              name="down"
+              className={`size-4 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${help ? "rotate-180" : ""}`}
+            />
+          </button>
+          <div
+            inert={!help}
+            className={`grid transition-[grid-template-rows] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${help ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+          >
+            <p
+              className={`text-ink/65 overflow-hidden text-sm leading-relaxed transition-opacity duration-500 ${help ? "pb-4 opacity-100" : "opacity-0"}`}
+            >
+              Prices left empty are asked for at the till. Type a stock number
+              to count an item down as it sells; leave it empty to not count it.
+              A category or item with sizes or colours asks for them when it is
+              tapped. Sizes come from the size options below; an item can use a
+              different one, its own list, or none. Removing something only
+              changes what the register offers; past receipts keep what they
+              sold for.
+            </p>
+          </div>
         </div>
 
         {TEST_PRICES && (
@@ -541,7 +638,8 @@ export default function ManageItems({
 
         {catalog.categories.map((c) => (
           <section key={c.id} className="border-maroon/15 border bg-white/50">
-            <div className="border-maroon/10 space-y-3 border-b p-3">
+            {/* The category: its name, what it asks for, and a way to remove it. */}
+            <div className="border-maroon/10 space-y-4 border-b p-4 md:p-5">
               <div className="flex items-end gap-3">
                 <div className="min-w-0 flex-1">
                   <label className={label} htmlFor={`t-${c.id}`}>
@@ -555,18 +653,22 @@ export default function ManageItems({
                     onCommit={(v) =>
                       v.trim() && patchCategory(c.id, { title: v.trim() })
                     }
-                    className={`${box} font-display text-lg`}
+                    className={`${box} font-display text-xl`}
                   />
                 </div>
+                <span className="text-ink/45 num pb-3 text-xs whitespace-nowrap">
+                  {c.items.length} {c.items.length === 1 ? "item" : "items"}
+                </span>
                 <button
                   onClick={() => setAsk({ kind: "category", id: c.id })}
                   aria-label={`Remove category ${c.title}`}
+                  title="Remove this category"
                   className={danger}
                 >
-                  ×
+                  <Icon name="trash" className="size-[18px]" />
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <CategorySizes
                   category={c}
                   sets={catalog.sizeSets ?? []}
@@ -592,118 +694,169 @@ export default function ManageItems({
               </div>
             </div>
 
-            <ul className="divide-maroon/10 divide-y">
-              {c.items.map((i) => (
-                <li
-                  key={i.id}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2"
-                >
-                  <PhotoButton
-                    item={i}
-                    onChange={(src) => patchItem(c.id, i.id, { src })}
-                  />
-                  <Field
-                    key={`n:${i.name}`}
-                    value={i.name}
-                    maxLength={LIMITS.name}
-                    aria-label={`Name of ${i.name}`}
-                    onCommit={(v) =>
-                      v.trim() && patchItem(c.id, i.id, { name: v.trim() })
-                    }
-                    className={`${box} min-w-[9rem] flex-1`}
-                  />
-                  <div className="relative w-32 shrink-0">
-                    <span className="text-ink/40 pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-base">
-                      ₹
-                    </span>
-                    <Field
-                      key={`p:${i.price}`}
-                      value={i.price === null ? "" : String(i.price)}
-                      digitsOnly
-                      inputMode="numeric"
-                      placeholder="Ask"
-                      aria-label={`Price of ${i.name}`}
-                      onCommit={(v) => {
-                        const n = Number(v);
-                        patchItem(c.id, i.id, {
-                          price: Number.isInteger(n) && n > 0 ? n : null,
-                        });
-                      }}
-                      className={`${box} pl-7`}
-                    />
-                  </div>
-                  <div className="relative w-28 shrink-0">
-                    <span className="text-ink/40 pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-base">
-                      ₹
-                    </span>
-                    <Field
-                      key={`c:${i.cost ?? "none"}`}
-                      value={i.cost === undefined ? "" : String(i.cost)}
-                      digitsOnly
-                      inputMode="numeric"
-                      placeholder="Cost"
-                      aria-label={`Cost price of ${i.name}`}
-                      title="What one piece costs you. Only used for profit in Analysis."
-                      onCommit={(v) => {
-                        const n = Number(v);
-                        patchItem(c.id, i.id, {
-                          cost: Number.isInteger(n) && n > 0 ? n : undefined,
-                        });
-                      }}
-                      className={`${box} pl-7`}
-                    />
-                  </div>
-                  <div className="w-24 shrink-0">
-                    <Field
-                      key={`s:${stock?.[i.id] ?? "none"}`}
-                      value={
-                        stock?.[i.id] === undefined ? "" : String(stock[i.id])
-                      }
-                      digitsOnly
-                      inputMode="numeric"
-                      placeholder="Stock"
-                      aria-label={`Stock of ${i.name}`}
-                      onCommit={(v) => {
-                        const t = v.trim();
-                        const next = t === "" ? null : Number(t);
-                        // Only send a real change.
-                        if (next !== (stock?.[i.id] ?? null))
-                          onStock(i.id, next);
-                      }}
-                      className={box}
-                    />
-                  </div>
-                  <button
-                    onClick={() =>
-                      setAsk({ kind: "item", catId: c.id, itemId: i.id })
-                    }
-                    aria-label={`Remove ${i.name}`}
-                    className={danger}
+            {/* Each item is a card: its photo, its numbers, and how it is doing. */}
+            <ul className="grid gap-3 p-3 md:grid-cols-2 md:p-4">
+              {c.items.map((i) => {
+                const left = stock?.[i.id];
+                const margin =
+                  i.price && i.cost !== undefined && i.price > 0
+                    ? Math.round(((i.price - i.cost) / i.price) * 100)
+                    : null;
+                return (
+                  <li
+                    key={i.id}
+                    ref={exitCollapse}
+                    className="border-maroon/15 bg-cream relative rounded-2xl border p-3.5 transition-shadow duration-500 hover:shadow-[0_18px_36px_-26px_rgba(0,0,0,0.6)]"
                   >
-                    ×
-                  </button>
-                  <ItemSizes
-                    item={i}
-                    inherited={sizesFor(catalog, c, {})}
-                    sets={catalog.sizeSets ?? []}
-                    onChange={(p) => patchItem(c.id, i.id, p)}
-                  />
-                </li>
-              ))}
+                    <div className="flex items-start gap-3.5">
+                      <PhotoButton
+                        item={i}
+                        onChange={(src) => patchItem(c.id, i.id, { src })}
+                      />
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        <div className="flex items-start gap-2">
+                          <Field
+                            key={`n:${i.name}`}
+                            value={i.name}
+                            maxLength={LIMITS.name}
+                            aria-label={`Name of ${i.name}`}
+                            onCommit={(v) =>
+                              v.trim() &&
+                              patchItem(c.id, i.id, { name: v.trim() })
+                            }
+                            className={`${box} min-w-0 flex-1 font-medium`}
+                          />
+                          <button
+                            onClick={() =>
+                              setAsk({
+                                kind: "item",
+                                catId: c.id,
+                                itemId: i.id,
+                              })
+                            }
+                            aria-label={`Remove ${i.name}`}
+                            title="Remove this item"
+                            className={`${danger} -my-0.5 -mr-1.5`}
+                          >
+                            <Icon name="trash" className="size-[18px]" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <span className={tinyLabel}>Price</span>
+                            <div className="relative">
+                              <span className="text-ink/40 pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm">
+                                ₹
+                              </span>
+                              <Field
+                                key={`p:${i.price}`}
+                                value={i.price === null ? "" : String(i.price)}
+                                digitsOnly
+                                inputMode="numeric"
+                                placeholder="Ask"
+                                aria-label={`Price of ${i.name}`}
+                                onCommit={(v) => {
+                                  const n = Number(v);
+                                  patchItem(c.id, i.id, {
+                                    price:
+                                      Number.isInteger(n) && n > 0 ? n : null,
+                                  });
+                                }}
+                                className={`${box} pl-6`}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <span className={tinyLabel}>Cost</span>
+                            <div className="relative">
+                              <span className="text-ink/40 pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm">
+                                ₹
+                              </span>
+                              <Field
+                                key={`c:${i.cost ?? "none"}`}
+                                value={
+                                  i.cost === undefined ? "" : String(i.cost)
+                                }
+                                digitsOnly
+                                inputMode="numeric"
+                                placeholder="—"
+                                aria-label={`Cost price of ${i.name}`}
+                                title="What one piece costs you. Only used for profit in Analysis."
+                                onCommit={(v) => {
+                                  const n = Number(v);
+                                  patchItem(c.id, i.id, {
+                                    cost:
+                                      Number.isInteger(n) && n > 0
+                                        ? n
+                                        : undefined,
+                                  });
+                                }}
+                                className={`${box} pl-6`}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <span className={tinyLabel}>Stock</span>
+                            <Field
+                              key={`s:${left ?? "none"}`}
+                              value={left === undefined ? "" : String(left)}
+                              digitsOnly
+                              inputMode="numeric"
+                              placeholder="—"
+                              aria-label={`Stock of ${i.name}`}
+                              onCommit={(v) => {
+                                const t = v.trim();
+                                const next = t === "" ? null : Number(t);
+                                // Only send a real change.
+                                if (next !== (stock?.[i.id] ?? null))
+                                  onStock(i.id, next);
+                              }}
+                              className={box}
+                            />
+                          </div>
+                        </div>
+                        {/* How it is doing: margin and stock, at a glance. */}
+                        {(margin !== null || left !== undefined) && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {margin !== null && (
+                              <span
+                                className={`num rounded-md border px-2 py-1 text-xs leading-none ${margin < 20 ? "border-loss/40 text-loss" : "border-maroon/20 text-ink/65"}`}
+                                title="Price less cost, as a share of the price"
+                              >
+                                {margin}% margin
+                              </span>
+                            )}
+                            {left !== undefined && <StockBadge left={left} />}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="border-maroon/10 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
+                      <ItemSizes
+                        item={i}
+                        inherited={sizesFor(catalog, c, {})}
+                        sets={catalog.sizeSets ?? []}
+                        onChange={(p) => patchItem(c.id, i.id, p)}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
               {c.items.length === 0 && (
-                <li className="text-ink/45 px-3 py-4 text-sm">
+                <li className="text-ink/45 col-span-full px-1 py-4 text-sm">
                   Nothing in this category yet.
                 </li>
               )}
             </ul>
 
-            <div className="border-maroon/10 border-t p-3">
+            <div className="border-maroon/10 border-t p-3 md:px-4">
               <button
                 onClick={() => setAddingTo(c.id)}
                 disabled={total >= LIMITS.itemsTotal}
-                className={`${ghost} disabled:opacity-40`}
+                className={`${ghost} gap-2 disabled:opacity-40`}
               >
-                + Add an item
+                <Icon name="plus" className="size-4" />
+                Add an item
               </button>
             </div>
           </section>
@@ -713,14 +866,16 @@ export default function ManageItems({
           <button
             onClick={() => setAddingCategory(true)}
             disabled={catalog.categories.length >= LIMITS.categories}
-            className={`${ghost} disabled:opacity-40`}
+            className={`${ghost} gap-2 disabled:opacity-40`}
           >
-            + Add a category
+            <Icon name="plus" className="size-4" />
+            Add a category
           </button>
           <button
             onClick={() => setAsk({ kind: "reset" })}
-            className={`${ghost} border-ink/15 text-ink/60`}
+            className={`${ghost} border-ink/15 text-ink/60 gap-2`}
           >
+            <Icon name="undo" className="size-4" />
             Start again from the starter list
           </button>
         </div>
@@ -838,13 +993,18 @@ function PhotoButton({
     <div className="shrink-0">
       <label
         title={err || "Add or change the photo"}
-        className={`border-maroon/25 bg-petal/50 relative grid size-14 cursor-pointer place-items-center overflow-hidden border text-xs ${err ? "border-maroon" : ""}`}
+        className={`border-maroon/25 bg-petal/50 hover:border-maroon/60 relative grid size-20 cursor-pointer place-items-center overflow-hidden rounded-xl border text-xs transition-colors ${err ? "border-maroon" : ""}`}
       >
         {item.src ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={item.src} alt="" className="size-full object-contain" />
         ) : (
-          <span className="text-maroon/60">{busy ? "…" : "+ Photo"}</span>
+          <span className="text-maroon/55 flex flex-col items-center gap-1">
+            <Icon name={busy ? "dots" : "image"} className="size-6" />
+            <span className="text-[10px] tracking-[0.14em] uppercase">
+              {busy ? "…" : "Photo"}
+            </span>
+          </span>
         )}
         <input
           type="file"
@@ -885,7 +1045,7 @@ function PhotoButton({
       {err && (
         <span
           role="alert"
-          className="text-maroon block w-14 text-[11px] leading-tight"
+          className="text-maroon block w-20 text-[11px] leading-tight"
         >
           {err}
         </span>

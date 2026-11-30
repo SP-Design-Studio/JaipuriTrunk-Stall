@@ -1,5 +1,7 @@
 "use client";
 
+import SectionHeading from "./SectionHeading";
+import CountMoney from "./CountMoney";
 import { useMemo } from "react";
 import type { Catalog } from "@/lib/catalog";
 import { inr } from "@/lib/money";
@@ -115,52 +117,56 @@ export default function OffersView({
 
   return (
     <div className="space-y-5">
-      <section className="border-maroon/15 space-y-3 border bg-white/50 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-display text-maroon text-lg">
-            Bills with an offer, against bills without
-          </h3>
-          <Chip v={all.verdict} />
+      {/* The verdict: what the offers cost, and whether they paid for themselves. */}
+      <section className="stagger border-maroon/15 overflow-hidden border bg-white/50">
+        <div className="p-5 md:p-7">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-olive/80 text-[11px] font-medium tracking-[0.24em] uppercase">
+              Offers given away
+            </span>
+            <Chip v={all.verdict} />
+          </div>
+          <div className="font-display text-loss num mt-2 text-[clamp(2.4rem,6vw,4rem)] leading-none tracking-[-0.02em]">
+            −<CountMoney value={all.given} />
+          </div>
+          <p className="text-ink/55 mt-2 text-sm">
+            across {all.offer.bills} of {sales.length} bills
+          </p>
+          <p className="mt-4 max-w-2xl text-[0.95rem] leading-relaxed">
+            {sentence}
+          </p>
         </div>
-        <p className="text-sm">
-          {sentence} You gave away{" "}
-          <span className="text-loss font-semibold">−{inr(all.given)}</span>{" "}
-          across {all.offer.bills} of {sales.length} bills.
-        </p>
-        <div className={box}>
-          <table className="w-full min-w-[26rem] text-left text-sm">
-            <thead className={head}>
-              <tr>
-                <th className={th} />
-                <th className={`${th} text-right`}>No offer</th>
-                <th className={`${th} text-right`}>With an offer</th>
-                <th className={`${th} text-right`}>Change</th>
-              </tr>
-            </thead>
-            <tbody className="divide-maroon/10 divide-y">
-              {compare.map(([label, plain, offer, show]) => (
-                <tr key={label}>
-                  <td className="px-3 py-2.5">{label}</td>
-                  <td className={num}>{show(plain)}</td>
-                  <td className={`${num} text-maroon font-semibold`}>
-                    {show(offer)}
-                  </td>
-                  <td className={num}>
-                    {label === "Bills" ? (
-                      <span className="text-ink/30">—</span>
-                    ) : (
-                      <Delta from={plain} to={offer} />
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {/* Bills without an offer against bills with one, figure by figure. */}
+        <div className="grid grid-cols-2 md:grid-cols-4">
+          {compare.map(([label, plain, offer, show]) => (
+            <div
+              key={label}
+              className="border-maroon/10 border-t p-4 even:border-l md:border-l md:first:border-l-0 md:px-5"
+            >
+              <div className="text-olive/80 text-[11px] tracking-[0.2em] uppercase">
+                {label}
+              </div>
+              <div className="num mt-2 flex items-baseline gap-2">
+                <span className="text-ink/45 text-sm">{show(plain)}</span>
+                <span className="text-ink/30 text-xs">→</span>
+                <span className="font-display text-maroon text-xl">
+                  {show(offer)}
+                </span>
+              </div>
+              <div className="mt-1 text-xs">
+                {label === "Bills" ? (
+                  <span className="text-ink/40">no offer → with offer</span>
+                ) : (
+                  <Delta from={plain} to={offer} />
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
       <section className="space-y-2">
-        <h3 className="font-display text-maroon text-lg">By kind of offer</h3>
+        <SectionHeading>By kind of offer</SectionHeading>
         <div className={box}>
           <table className="w-full min-w-[34rem] text-left text-sm">
             <thead className={head}>
@@ -192,12 +198,12 @@ export default function OffersView({
       </section>
 
       <section className="space-y-2">
-        <h3 className="font-display text-maroon text-lg">Product by product</h3>
+        <SectionHeading>Product by product</SectionHeading>
         <div className={box}>
           <table className="w-full min-w-[56rem] text-left text-sm">
             <thead className={head}>
               <tr>
-                <th className={`${th} sticky left-0 z-10 bg-[#fdf9f4]`}>
+                <th className={`${th} sticky left-0 z-10 bg-[var(--c-sticky)]`}>
                   Product
                 </th>
                 <th className={`${th} text-right`}>Bills</th>
@@ -238,7 +244,7 @@ export default function OffersView({
                   s.bills ? s.money / s.bills : 0;
                 return (
                   <tr key={p.key}>
-                    <td className="sticky left-0 z-10 bg-[#fdf9f4] px-3 py-2.5 font-semibold">
+                    <td className="sticky left-0 z-10 bg-[var(--c-sticky)] px-3 py-2.5 font-semibold">
                       {p.name}
                     </td>
                     <td className={num}>{p.bills}</td>
