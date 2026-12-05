@@ -180,7 +180,7 @@ export const STALL_LIMITS = {
   address: 160,
   phone: 30,
   count: 20,
-  costs: 12,
+  costs: 100,
   costLabel: 40,
 };
 
