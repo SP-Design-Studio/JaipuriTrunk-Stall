@@ -247,7 +247,8 @@ const SRC =
   /^(\/images\/products\/[a-z0-9-]+\.webp|\/api\/item-image\/[a-z0-9-]{1,40}\?v=\d{1,15})$/;
 
 type CatalogResult =
-  { ok: true; catalog: Catalog } | { ok: false; error: string };
+  | { ok: true; catalog: Catalog }
+  | { ok: false; error: string };
 
 /**
  * The saved list is checked as strictly as a sale, and for the same reason: it

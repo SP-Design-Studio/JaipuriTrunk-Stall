@@ -1,34 +1,24 @@
 "use client";
 
 import { isTimeout, timeoutSignal } from "@/lib/net";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  addToOutbox,
-  markOutboxProblem,
-  readOutbox,
-  removeFromOutbox,
-  retryOutbox,
-  type Waiting,
-} from "@/lib/outbox";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Sale } from "@/lib/types";
 
 /**
- * Sales live in the database. This hook holds what is on screen, plus one
- * exception: a sale rung up while the cloud can't be reached waits in the
- * outbox on this iPad (src/lib/outbox.ts) and is sent by itself as soon as the
- * signal is back. Once sent it leaves the iPad.
+ * Sales live in the database and nowhere else. This hook holds what is on screen
+ * and nothing more: no outbox, no cache, no localStorage. Close the tab and the
+ * browser keeps nothing, which is the point — customer phone numbers are not
+ * left on a tablet that sits on a market stall.
  *
- * A sale is only a numbered bill once the server says so. `save` therefore
- * reports one of three outcomes: saved (with its bill number), queued (kept on
- * the iPad, numbered when it uploads), or failed (turned down, with the reason).
+ * The price of that is that a sale is only real once the server says so. `save`
+ * therefore reports the outcome plainly, and the till does not show a receipt
+ * for a sale that did not land.
  */
 export type Connection = "unknown" | "ok" | "down" | "signedOut" | "notSetUp";
 
 export type SaveResult =
   /** `sale` is the stored copy, which carries the bill number the server gave it. */
   | { status: "saved"; sale: Sale }
-  /** Kept on this iPad to send later; it has no bill number yet. */
-  | { status: "queued"; sale: Sale }
   | {
       status: "failed";
       message: string;
@@ -92,177 +82,79 @@ export function useSales() {
     }
   }, []);
 
-  /** Sales waiting on this iPad to be sent. */
-  const [pending, setPending] = useState<Waiting[]>([]);
-
-  /**
-   * One attempt to store a sale. "offline" covers everything that says the
-   * cloud wasn't reached properly (no signal, too slow, a server error), as
-   * opposed to the server reading the sale and turning it down.
-   */
-  const send = useCallback(
-    async (
-      sale: Sale,
-    ): Promise<
-      | { kind: "stored"; sale: Sale }
-      | { kind: "offline"; slow: boolean }
-      | { kind: "rejected"; status: number; error?: string }
-    > => {
-      let res: Response;
-      try {
-        // A bad signal can leave a request hanging for ever, and the till with
-        // it, so it is given 20 seconds.
-        res = await fetch("/api/sales", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(sale),
-          signal: timeoutSignal(20_000),
-        });
-      } catch (err) {
-        return { kind: "offline", slow: isTimeout(err) };
-      }
-      if (res.ok) {
-        try {
-          const { sale: stored } = (await res.json()) as { sale: Sale };
-          return { kind: "stored", sale: stored };
-        } catch {
-          // Stored, but the answer was cut off. Sending it again is safe.
-          return { kind: "offline", slow: false };
-        }
-      }
-      if (res.status >= 500 && res.status !== 503)
-        return { kind: "offline", slow: false };
-      const { error } = (await res.json().catch(() => ({}))) as {
-        error?: string;
+  const save = useCallback(async (sale: Sale): Promise<SaveResult> => {
+    let res: Response;
+    try {
+      // A bad signal at a stall can leave a request hanging for ever, and the till
+      // with it. After 20 seconds give up and let the cashier try again: saving is
+      // safe to repeat, the server recognises a sale it already has by its id.
+      res = await fetch("/api/sales", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(sale),
+        signal: timeoutSignal(20_000),
+      });
+    } catch (err) {
+      setConn("down");
+      const slow = isTimeout(err);
+      return {
+        status: "failed",
+        message: slow
+          ? "Taking too long. Check the signal, then try again."
+          : "No connection.",
+        maybeSaved: true,
       };
-      return { kind: "rejected", status: res.status, error };
-    },
-    [],
-  );
+    }
 
-  const save = useCallback(
-    async (sale: Sale): Promise<SaveResult> => {
-      const r = await send(sale);
-      if (r.kind === "stored") {
+    if (res.ok) {
+      try {
+        const { sale: stored } = (await res.json()) as { sale: Sale };
         setConn("ok");
-        setSales((cur) => [r.sale, ...cur.filter((s) => s.id !== r.sale.id)]);
-        return { status: "saved", sale: r.sale };
-      }
-      if (r.kind === "offline") {
-        setConn("down");
-        // Kept on the iPad and sent later, so the next customer isn't kept
-        // waiting. If the iPad won't store it either, say so plainly.
-        if (addToOutbox(sale)) {
-          setPending(readOutbox());
-          return { status: "queued", sale };
-        }
+        setSales((cur) => [stored, ...cur.filter((s) => s.id !== stored.id)]);
+        return { status: "saved", sale: stored };
+      } catch {
+        // The bill was saved but the reply was cut off: have the till check.
         return {
           status: "failed",
-          message: r.slow
-            ? "Taking too long. Check the signal, then try again."
-            : "No connection.",
+          message: "Saved, but the reply was lost. Try again to open it.",
           maybeSaved: true,
         };
       }
-      if (r.status === 401) {
-        setConn("signedOut");
-        return {
-          status: "failed",
-          message: "You have been signed out.",
-          maybeSaved: false,
-        };
-      }
-      if (r.status === 503) {
-        setConn("notSetUp");
-        return {
-          status: "failed",
-          message: "Cloud storage isn’t set up.",
-          maybeSaved: false,
-        };
-      }
+    }
+
+    const { error } = (await res.json().catch(() => ({}))) as {
+      error?: string;
+    };
+    if (res.status === 401) {
+      setConn("signedOut");
       return {
         status: "failed",
-        message:
-          r.error ??
-          (r.status === 409
-            ? "Couldn’t number the bill."
-            : "The cloud didn’t accept it."),
+        message: "You have been signed out.",
         maybeSaved: false,
       };
-    },
-    [send],
-  );
-
-  /**
-   * Sends whatever is waiting, oldest first. Stops at the first sign the cloud
-   * is still out of reach, and tries again on the next nudge (the signal coming
-   * back, the till coming back on screen, or every 20 seconds).
-   */
-  const flushing = useRef(false);
-  const flush = useCallback(async () => {
-    if (flushing.current) return;
-    flushing.current = true;
-    try {
-      for (const w of readOutbox()) {
-        if (w.problem) continue;
-        const r = await send(w.sale);
-        if (r.kind === "stored") {
-          removeFromOutbox(w.sale.id);
-          setConn("ok");
-          setSales((cur) => [r.sale, ...cur.filter((s) => s.id !== r.sale.id)]);
-          continue;
-        }
-        if (r.kind === "offline") break;
-        if (r.status === 401) {
-          setConn("signedOut");
-          break;
-        }
-        if (r.status === 409 || r.status === 503) break;
-        // Turned down for good (it doesn't pass the checks): keep it, and show
-        // it, rather than lose a sale or retry it for ever.
-        markOutboxProblem(
-          w.sale.id,
-          r.error ?? "The cloud didn’t accept this sale.",
-        );
-      }
-    } finally {
-      flushing.current = false;
-      setPending(readOutbox());
     }
-  }, [send]);
-
-  /** A turned-down offline sale: try it again, or (by a person's choice) drop it. */
-  const retryWaiting = useCallback(
-    (id: string) => {
-      retryOutbox(id);
-      void flush();
-    },
-    [flush],
-  );
-  const discardWaiting = useCallback((id: string) => {
-    removeFromOutbox(id);
-    setPending(readOutbox());
-  }, []);
-
-  useEffect(() => {
-    const first = window.setTimeout(() => {
-      setPending(readOutbox());
-      void flush();
-    }, 0);
-    const nudge = () => void flush();
-    const onVisible = () => document.visibilityState === "visible" && nudge();
-    window.addEventListener("online", nudge);
-    document.addEventListener("visibilitychange", onVisible);
-    const timer = window.setInterval(() => {
-      if (readOutbox().some((w) => !w.problem)) nudge();
-    }, 20_000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-      window.removeEventListener("online", nudge);
-      document.removeEventListener("visibilitychange", onVisible);
+    if (res.status === 503) {
+      setConn("notSetUp");
+      return {
+        status: "failed",
+        message: "Cloud storage isn’t set up.",
+        maybeSaved: false,
+      };
+    }
+    if (res.status === 409) {
+      return {
+        status: "failed",
+        message: error ?? "Couldn’t number the bill.",
+        maybeSaved: false,
+      };
+    }
+    // 5xx: the server may have written the row before it failed to answer.
+    return {
+      status: "failed",
+      message: error ?? "The cloud didn’t accept it.",
+      maybeSaved: res.status >= 500,
     };
-  }, [flush]);
+  }, []);
 
   useEffect(() => {
     try {
@@ -340,10 +232,6 @@ export function useSales() {
     conn,
     refresh,
     save,
-    pending,
-    flush,
-    retryWaiting,
-    discardWaiting,
     clear,
     patch,
     setCancelled,
