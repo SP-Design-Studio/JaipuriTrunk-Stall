@@ -18,17 +18,52 @@ export function useReceiptFiles(sale: Sale) {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    // The capture is heavy, and it runs on the same thread as every animation.
+    // Started the instant the receipt opened, it froze the sheet's entrance and
+    // left the till looking stuck at billing on an iPad. So: let the sheet
+    // finish arriving, wait for a quiet moment, draw only the receipt, and give
+    // up after a while rather than hold the share buttons for ever.
+    const settle = () =>
+      new Promise<void>((resolve) =>
+        window.setTimeout(() => {
+          const idle = (
+            window as Window & {
+              requestIdleCallback?: (
+                cb: () => void,
+                o?: { timeout: number },
+              ) => number;
+            }
+          ).requestIdleCallback;
+          if (idle) idle(() => resolve(), { timeout: 1500 });
+          else resolve();
+        }, 900),
+      );
+    const deadline = new Promise<never>((_, reject) =>
+      window.setTimeout(() => reject(new Error("capture timed out")), 20_000),
+    );
+    const work = (async () => {
       // Webfonts must be in before the capture or the receipt is set in Times.
       await document.fonts?.ready;
+      await settle();
       const html2canvas = (await import("html2canvas")).default;
-      if (cancelled || !ref.current) return;
-      const shot = await html2canvas(ref.current, {
+      const node = ref.current;
+      if (cancelled || !node) return;
+      const shot = await html2canvas(node, {
         scale: 2,
         // Transparent: the torn edges are cut out of the slip, so the corners
         // must stay clear. It is laid on white below.
         backgroundColor: null,
         logging: false,
+        imageTimeout: 5000,
+        // html2canvas copies the whole page before drawing. Copying the till
+        // behind the receipt (every product photo included) was most of the
+        // wait, so only the receipt, what holds it, and the styles come along.
+        ignoreElements: (el) =>
+          !(
+            el.contains(node) ||
+            node.contains(el) ||
+            el.ownerDocument.head.contains(el)
+          ),
       });
       // On white, so the PNG and the PDF look the same in any viewer or chat
       // (a transparent PNG shows up black in some of them).
@@ -59,7 +94,8 @@ export function useReceiptFiles(sale: Sale) {
         sale.invoiceNo,
       );
       if (!cancelled) setFiles({ png, pdf });
-    })().catch(() => !cancelled && setFailed(true));
+    })();
+    Promise.race([work, deadline]).catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
     };
