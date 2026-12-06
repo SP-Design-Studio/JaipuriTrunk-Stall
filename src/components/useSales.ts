@@ -1,5 +1,6 @@
 "use client";
 
+import { isTimeout, timeoutSignal } from "@/lib/net";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Sale } from "@/lib/types";
 
@@ -57,7 +58,7 @@ export function useSales() {
     try {
       const res = await fetch("/api/sales", {
         cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
+        signal: timeoutSignal(15_000),
       });
       if (res.status === 401) {
         setConn("signedOut");
@@ -91,11 +92,11 @@ export function useSales() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(sale),
-        signal: AbortSignal.timeout(20_000),
+        signal: timeoutSignal(20_000),
       });
     } catch (err) {
       setConn("down");
-      const slow = err instanceof DOMException && err.name === "TimeoutError";
+      const slow = isTimeout(err);
       return {
         status: "failed",
         message: slow

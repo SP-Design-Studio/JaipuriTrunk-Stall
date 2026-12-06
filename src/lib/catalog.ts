@@ -1,3 +1,4 @@
+import { uuid } from "./net";
 import { categories as seed } from "@/lib/products";
 import { TEST_PRICES, testPrice } from "./testPrices";
 
@@ -128,7 +129,7 @@ export const tilesOf = (catalog: Catalog): Tile[] =>
   );
 
 /** Browser only — ids for things added at the till. Matches `ID` in validate.ts. */
-export const newId = () => crypto.randomUUID().slice(0, 8);
+export const newId = () => uuid().slice(0, 8);
 
 /** Limits, shared so the Items screen can stop short of what the server would refuse. */
 export const LIMITS = {

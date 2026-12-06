@@ -1,5 +1,6 @@
 "use client";
 
+import { uuid } from "@/lib/net";
 import { useMemo, useState } from "react";
 import Image from "next/image";
 import { tilesOf, type Catalog, type Tile } from "@/lib/catalog";
@@ -293,7 +294,7 @@ export default function Register({
 
     const now = new Date();
     const sale: Sale = {
-      id: crypto.randomUUID(),
+      id: uuid(),
       invoiceNo: "", // the server numbers the bill when it saves it
       createdAt: now.toISOString(),
       customerName: name.trim(),

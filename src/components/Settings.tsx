@@ -1,5 +1,6 @@
 "use client";
 
+import { uuid } from "@/lib/net";
 import PageHeader from "./PageHeader";
 import Icon, { type IconName } from "./Icon";
 import { sectionTab as tab } from "./tabStyles";
@@ -744,7 +745,7 @@ function StallsCard({
   function startNew() {
     const today = todayKey();
     setForm({
-      id: crypto.randomUUID().slice(0, 8),
+      id: uuid().slice(0, 8),
       name: "",
       address: "",
       phone: "",
