@@ -4,16 +4,20 @@ import { BUSINESS, LAUNCH_LABEL, PROMO } from "./config";
 import type { Sale } from "./types";
 
 /**
- * Opens the WhatsApp app directly. `whatsapp://send` skips the wa.me web page
- * that asks "Open in WhatsApp?" first. It does nothing if the app isn't
- * installed, so `waWebLink` is kept as the fallback. Both want the country
- * code and digits only; `whatsappNumber` adds India's 91 to a 10-digit number.
+ * Opens WhatsApp with the message written. wa.me is WhatsApp's own universal
+ * link: on an iPad or phone it opens whichever WhatsApp is installed (WhatsApp
+ * or WhatsApp Business) and falls back to the web page when neither is. The
+ * old `whatsapp://send` scheme only worked with the regular app installed, and
+ * otherwise Safari showed "cannot open the page", which is what staff saw as
+ * messages failing. Both want the country code and digits only;
+ * `whatsappNumber` adds India's 91 to a 10-digit number.
  */
 export const waLink = (phone: string, text: string) =>
-  `whatsapp://send?phone=${whatsappNumber(phone)}&text=${encodeURIComponent(text)}`;
-
-export const waWebLink = (phone: string, text: string) =>
   `https://wa.me/${whatsappNumber(phone)}?text=${encodeURIComponent(text)}`;
+
+/** WhatsApp Web, for a computer that has no WhatsApp app. */
+export const waWebLink = (phone: string, text: string) =>
+  `https://web.whatsapp.com/send?phone=${whatsappNumber(phone)}&text=${encodeURIComponent(text)}`;
 
 /**
  * The WhatsApp messages the till writes, as templates the owner can edit in

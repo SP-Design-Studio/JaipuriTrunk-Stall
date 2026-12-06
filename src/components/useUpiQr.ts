@@ -36,18 +36,38 @@ export function useUpiQr() {
   const [error, setError] = useState("");
   const toast = useToast();
 
-  useEffect(() => {
-    const first = window.setTimeout(async () => {
-      try {
-        const res = await fetch("/api/upi-qr", { cache: "no-store" });
-        if (res.ok)
-          setImage(((await res.json()) as { image: string | null }).image);
-      } catch {
-        // Stays undefined: the till still works, it just can't show the QR yet.
-      }
-    }, 0);
-    return () => window.clearTimeout(first);
+  // Read once is not enough: if that first read failed (a weak signal when the
+  // till opened) or the QR was uploaded from another device, the till kept
+  // saying "Loading" or "No UPI QR yet" until it was reloaded. Now it reads again
+  // whenever the till comes back to the screen, and every 20 seconds until it
+  // has the picture.
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/upi-qr", { cache: "no-store" });
+      if (res.ok)
+        setImage(((await res.json()) as { image: string | null }).image);
+    } catch {
+      // Unchanged: the till still works, it just can't show the QR yet.
+    }
   }, []);
+
+  useEffect(() => {
+    const first = window.setTimeout(() => void load(), 0);
+    const onVisible = () =>
+      document.visibilityState === "visible" && void load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(first);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [load]);
+
+  const missing = typeof image !== "string";
+  useEffect(() => {
+    if (!missing) return;
+    const retry = window.setInterval(() => void load(), 20_000);
+    return () => window.clearInterval(retry);
+  }, [missing, load]);
 
   const upload = useCallback(
     async (file: File) => {
@@ -90,5 +110,5 @@ export function useUpiQr() {
     }
   }, [toast]);
 
-  return { image, error, upload, remove };
+  return { image, error, upload, remove, reload: load };
 }

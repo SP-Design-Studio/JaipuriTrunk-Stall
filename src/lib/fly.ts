@@ -28,9 +28,19 @@ export function fly(
 /** Set by the sign-in page just before it hands over, read once by the till. */
 export const ARRIVE_KEY = "jt-arrive";
 
+/**
+ * Motion is switched off across the till: the stall's iPad stuttered on the
+ * flights, the tear-off and the sheet entrances, and staff found them slow.
+ * Every animation in code asks `calmMotion()` first, and the matching CSS
+ * switch is the "Motion off" block at the end of globals.css. To bring the
+ * motion back, set this to true and delete that block.
+ */
+export const MOTION_ON = false;
+
 export const calmMotion = () =>
-  typeof window !== "undefined" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  !MOTION_ON ||
+  (typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
 /** Set by the till just before it signs out, read once by the sign-in page. */
 export const DEPART_KEY = "jt-depart";
