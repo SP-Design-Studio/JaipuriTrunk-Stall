@@ -23,8 +23,11 @@ export function flyToBill(src: string, from: DOMRect, target: HTMLElement) {
     objectFit: "contain",
     zIndex: "90",
     pointerEvents: "none",
-    filter: "drop-shadow(0 14px 18px rgba(0,0,0,0.35))",
+    // Moved by the compositor alone: no filter (a drop-shadow is repainted on every
+    // frame of the flight), and the layer is promoted up front.
+    willChange: "transform, opacity",
   });
+  img.decoding = "async";
   document.body.appendChild(img);
 
   const dx = to.left + to.width / 2 - (from.left + from.width / 2);

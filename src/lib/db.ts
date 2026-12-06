@@ -22,6 +22,19 @@ const key = () => process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 export const storageConfigured = () => Boolean(base() && key());
 
+/**
+ * Every call to Supabase gets a deadline. Without one a stalled connection holds
+ * the request open for ever, and a till that is waiting on it never frees up.
+ * A timeout throws, the route answers 502, and the till offers to try again
+ * (saving is idempotent on the sale's id, so a retry cannot double-bill).
+ */
+const SUPABASE_TIMEOUT_MS = 10_000;
+const sbFetch = (url: string, init: RequestInit = {}) =>
+  fetch(url, {
+    ...init,
+    signal: init.signal ?? AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+  });
+
 const headers = () => ({
   apikey: key()!,
   authorization: `Bearer ${key()!}`,
@@ -110,7 +123,7 @@ export async function insertSale(
   if (existing) return { sale: existing, created: false };
 
   for (let i = 0; i < MAX_TRIES; i++) {
-    const res = await fetch(
+    const res = await sbFetch(
       `${base()}/rest/v1/stall_sales?select=invoice_no&order=inserted_at.desc&limit=1`,
       { headers: headers(), cache: "no-store" },
     );
@@ -125,7 +138,7 @@ export async function insertSale(
       ),
     };
 
-    const put = await fetch(`${base()}/rest/v1/stall_sales`, {
+    const put = await sbFetch(`${base()}/rest/v1/stall_sales`, {
       method: "POST",
       headers: { ...headers(), prefer: "return=minimal" },
       body: JSON.stringify(toRow(numbered)),
@@ -142,7 +155,7 @@ export async function insertSale(
 }
 
 export async function findSale(id: string): Promise<Sale | null> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_sales?select=*&id=eq.${encodeURIComponent(id)}&limit=1`,
     { headers: headers(), cache: "no-store" },
   );
@@ -153,7 +166,7 @@ export async function findSale(id: string): Promise<Sale | null> {
 }
 
 export async function findByInvoice(invoiceNo: string): Promise<Sale | null> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_sales?select=*&invoice_no=eq.${encodeURIComponent(invoiceNo)}&limit=1`,
     { headers: headers(), cache: "no-store" },
   );
@@ -168,7 +181,7 @@ export async function restoreSale(
   sale: Sale,
 ): Promise<"added" | "skipped" | "conflict"> {
   if (await findSale(sale.id)) return "skipped";
-  const res = await fetch(`${base()}/rest/v1/stall_sales`, {
+  const res = await sbFetch(`${base()}/rest/v1/stall_sales`, {
     method: "POST",
     headers: { ...headers(), prefer: "return=minimal" },
     body: JSON.stringify(toRow(sale)),
@@ -181,7 +194,7 @@ export async function restoreSale(
 
 /** Removes every sale. PostgREST insists on a filter, so this matches all ids. */
 export async function deleteAllSales(): Promise<void> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_sales?id=neq.00000000-0000-0000-0000-000000000000`,
     { method: "DELETE", headers: headers() },
   );
@@ -190,7 +203,7 @@ export async function deleteAllSales(): Promise<void> {
 }
 
 export async function listSales(limit = 500): Promise<Sale[]> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_sales?select=*&order=created_at.desc&limit=${limit}`,
     { headers: headers(), cache: "no-store" },
   );
@@ -214,7 +227,7 @@ export async function getCatalog(): Promise<{
   catalog: Catalog;
   updatedAt: string;
 } | null> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_catalog?id=eq.${CATALOG_ID}&select=data,updated_at`,
     { headers: headers(), cache: "no-store" },
   );
@@ -228,7 +241,7 @@ export async function getCatalog(): Promise<{
 
 export async function putCatalog(catalog: Catalog): Promise<string> {
   const updatedAt = new Date().toISOString();
-  const res = await fetch(`${base()}/rest/v1/stall_catalog`, {
+  const res = await sbFetch(`${base()}/rest/v1/stall_catalog`, {
     method: "POST",
     headers: {
       ...headers(),
@@ -251,7 +264,7 @@ export async function putCatalog(catalog: Catalog): Promise<string> {
  * setting's name; the catalogue's own row is "main".
  */
 export async function getSetting<T>(id: string): Promise<T | null> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_catalog?id=eq.${encodeURIComponent(id)}&select=data`,
     { headers: headers(), cache: "no-store" },
   );
@@ -262,7 +275,7 @@ export async function getSetting<T>(id: string): Promise<T | null> {
 }
 
 export async function putSetting(id: string, data: unknown): Promise<void> {
-  const res = await fetch(`${base()}/rest/v1/stall_catalog`, {
+  const res = await sbFetch(`${base()}/rest/v1/stall_catalog`, {
     method: "POST",
     headers: {
       ...headers(),
@@ -275,7 +288,7 @@ export async function putSetting(id: string, data: unknown): Promise<void> {
 }
 
 export async function deleteSetting(id: string): Promise<void> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_catalog?id=eq.${encodeURIComponent(id)}`,
     { method: "DELETE", headers: headers() },
   );
@@ -289,7 +302,7 @@ export async function deleteSetting(id: string): Promise<void> {
  * throw; callers treat stock as optional so selling never depends on it.
  */
 export async function getStock(): Promise<Record<string, number>> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_stock?select=item_id,quantity`,
     {
       headers: headers(),
@@ -309,11 +322,11 @@ export async function setStock(
 ): Promise<void> {
   const res =
     quantity === null
-      ? await fetch(
+      ? await sbFetch(
           `${base()}/rest/v1/stall_stock?item_id=eq.${encodeURIComponent(itemId)}`,
           { method: "DELETE", headers: headers() },
         )
-      : await fetch(`${base()}/rest/v1/stall_stock`, {
+      : await sbFetch(`${base()}/rest/v1/stall_stock`, {
           method: "POST",
           headers: {
             ...headers(),
@@ -334,7 +347,7 @@ export async function consumeStock(
   taken: Record<string, number>,
 ): Promise<void> {
   for (const [itemId, qty] of Object.entries(taken)) {
-    const res = await fetch(`${base()}/rest/v1/rpc/stall_decrement_stock`, {
+    const res = await sbFetch(`${base()}/rest/v1/rpc/stall_decrement_stock`, {
       method: "POST",
       headers: headers(),
       body: JSON.stringify({ p_item: itemId, p_qty: qty }),
@@ -372,7 +385,7 @@ const fromReviewRow = (r: ReviewRow): Review => ({
 });
 
 export async function insertReview(r: Review): Promise<"ok" | "exists"> {
-  const res = await fetch(`${base()}/rest/v1/stall_reviews`, {
+  const res = await sbFetch(`${base()}/rest/v1/stall_reviews`, {
     method: "POST",
     headers: { ...headers(), prefer: "return=minimal" },
     body: JSON.stringify({
@@ -392,7 +405,7 @@ export async function insertReview(r: Review): Promise<"ok" | "exists"> {
 }
 
 export async function findReview(saleId: string): Promise<Review | null> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_reviews?select=*&sale_id=eq.${encodeURIComponent(saleId)}&limit=1`,
     { headers: headers(), cache: "no-store" },
   );
@@ -403,7 +416,7 @@ export async function findReview(saleId: string): Promise<Review | null> {
 }
 
 export async function listReviews(limit = 500): Promise<Review[]> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_reviews?select=*&order=created_at.desc&limit=${limit}`,
     { headers: headers(), cache: "no-store" },
   );
@@ -426,7 +439,7 @@ export async function markReviewEvent(
   saleId: string,
   event: ReviewEvent,
 ): Promise<void> {
-  const res = await fetch(`${base()}/rest/v1/stall_review_status`, {
+  const res = await sbFetch(`${base()}/rest/v1/stall_review_status`, {
     method: "POST",
     headers: {
       ...headers(),
@@ -442,7 +455,7 @@ export async function markReviewEvent(
 }
 
 export async function listReviewStatus(): Promise<ReviewStatus[]> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_review_status?select=*&limit=2000`,
     { headers: headers(), cache: "no-store" },
   );
@@ -476,7 +489,7 @@ export async function updateSalePhone(
   const before = await findSale(saleId);
   if (!before) return [];
   const patch = async (filter: string): Promise<Sale[]> => {
-    const res = await fetch(`${base()}/rest/v1/stall_sales?${filter}`, {
+    const res = await sbFetch(`${base()}/rest/v1/stall_sales?${filter}`, {
       method: "PATCH",
       headers: { ...headers(), prefer: "return=representation" },
       body: JSON.stringify({ customer_phone: phone }),
@@ -504,7 +517,7 @@ export async function setSaleCancelled(
   id: string,
   reason: string | null,
 ): Promise<Sale | null> {
-  const res = await fetch(
+  const res = await sbFetch(
     `${base()}/rest/v1/stall_sales?id=eq.${encodeURIComponent(id)}`,
     {
       method: "PATCH",

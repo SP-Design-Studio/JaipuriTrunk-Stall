@@ -55,7 +55,10 @@ export function useSales() {
   /** Returns the list it fetched, or null if it could not. */
   const refresh = useCallback(async (): Promise<Sale[] | null> => {
     try {
-      const res = await fetch("/api/sales", { cache: "no-store" });
+      const res = await fetch("/api/sales", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
       if (res.status === 401) {
         setConn("signedOut");
         return null;
@@ -81,21 +84,41 @@ export function useSales() {
   const save = useCallback(async (sale: Sale): Promise<SaveResult> => {
     let res: Response;
     try {
+      // A bad signal at a stall can leave a request hanging for ever, and the till
+      // with it. After 20 seconds give up and let the cashier try again: saving is
+      // safe to repeat, the server recognises a sale it already has by its id.
       res = await fetch("/api/sales", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(sale),
+        signal: AbortSignal.timeout(20_000),
       });
-    } catch {
+    } catch (err) {
       setConn("down");
-      return { status: "failed", message: "No connection.", maybeSaved: true };
+      const slow = err instanceof DOMException && err.name === "TimeoutError";
+      return {
+        status: "failed",
+        message: slow
+          ? "Taking too long. Check the signal, then try again."
+          : "No connection.",
+        maybeSaved: true,
+      };
     }
 
     if (res.ok) {
-      setConn("ok");
-      const { sale: stored } = (await res.json()) as { sale: Sale };
-      setSales((cur) => [stored, ...cur.filter((s) => s.id !== stored.id)]);
-      return { status: "saved", sale: stored };
+      try {
+        const { sale: stored } = (await res.json()) as { sale: Sale };
+        setConn("ok");
+        setSales((cur) => [stored, ...cur.filter((s) => s.id !== stored.id)]);
+        return { status: "saved", sale: stored };
+      } catch {
+        // The bill was saved but the reply was cut off: have the till check.
+        return {
+          status: "failed",
+          message: "Saved, but the reply was lost. Try again to open it.",
+          maybeSaved: true,
+        };
+      }
     }
 
     const { error } = (await res.json().catch(() => ({}))) as {
