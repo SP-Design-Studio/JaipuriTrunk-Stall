@@ -30,6 +30,7 @@ import { useReviews } from "./useReviews";
 import { useSessionWatch } from "./useSessionWatch";
 import { useStock } from "./useStock";
 import { useSales, type SaveResult } from "./useSales";
+import Modal from "./Modal";
 
 function Gate({
   title,
@@ -91,6 +92,10 @@ function PosScreen() {
     conn,
     refresh,
     save,
+    pending,
+    flush,
+    retryWaiting,
+    discardWaiting,
     clear,
     patch,
     setCancelled,
@@ -102,6 +107,8 @@ function PosScreen() {
   const stockApi = useStock();
   // The bill whose phone number is being corrected, if the form is open.
   const [editingPhone, setEditingPhone] = useState<Sale | null>(null);
+  /** The list of offline sales the cloud turned down, when open. */
+  const [stuckOpen, setStuckOpen] = useState(false);
   const reviewsApi = useReviews();
   // A session that has timed out locks the whole till (see SessionExpired).
   const session = useSessionWatch(conn === "signedOut");
@@ -122,6 +129,10 @@ function PosScreen() {
       toast.success(`Sale saved · ${result.sale.invoiceNo}`);
       // The server has lowered the counts; pick up the new numbers.
       void stockApi.refresh();
+    } else if (result.status === "queued") {
+      toast.info(
+        "No signal: sale kept on this iPad. It uploads by itself when the signal is back.",
+      );
     } else {
       toast.error(`Sale not saved: ${result.message}`);
     }
@@ -134,7 +145,9 @@ function PosScreen() {
     const was = lastConn.current;
     lastConn.current = conn;
     if (conn === "down" && was !== "down")
-      toast.error("Can’t reach the cloud. Nothing is saved until it’s back.");
+      toast.error(
+        "Can’t reach the cloud. Sales are kept on this iPad until it’s back.",
+      );
     else if (conn === "ok" && was === "down") toast.success("Back online.");
     else if (conn === "signedOut" && was !== "signedOut")
       toast.warning("You’ve been signed out. Sign in again to keep selling.");
@@ -199,6 +212,9 @@ function PosScreen() {
         "Closing the till",
       );
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
+    // The shop's lists leave the iPad with the person. Sales still waiting to
+    // upload stay: they are money taken, and go up after the next sign-in.
+    navigator.serviceWorker?.controller?.postMessage("clear-data");
     router.replace("/login");
   }
 
@@ -233,8 +249,8 @@ function PosScreen() {
     return (
       <Gate title="Can’t reach the cloud">
         <p>
-          Check the Wi-Fi or the hotspot. Nothing is stored on this iPad, so the
-          till waits for a connection.
+          Check the Wi-Fi or the hotspot. Once the till has been opened with
+          internet, it opens and sells without it too.
         </p>
         <button onClick={() => void items.reload()} className={gateButton}>
           Try again
@@ -247,16 +263,28 @@ function PosScreen() {
     (x) => x.id === stallList.currentId,
   );
 
+  const waiting = pending.filter((w) => !w.problem).length;
+  const stuck = pending.length - waiting;
   const status =
-    conn === "signedOut"
-      ? { warn: true, text: "Signed out" }
-      : conn === "down"
-        ? { warn: true, text: "Can’t reach the cloud" }
-        : items.save.kind === "failed"
-          ? { warn: true, text: "Item list not saved · tap to retry" }
-          : items.save.kind === "saving"
-            ? { warn: false, text: "Saving…" }
-            : { warn: false, text: "Connected" };
+    stuck > 0
+      ? {
+          warn: true,
+          text: `${stuck} offline ${stuck === 1 ? "sale" : "sales"} not accepted · tap`,
+        }
+      : waiting > 0
+        ? {
+            warn: true,
+            text: `${waiting} ${waiting === 1 ? "sale" : "sales"} waiting to upload`,
+          }
+        : conn === "signedOut"
+          ? { warn: true, text: "Signed out" }
+          : conn === "down"
+            ? { warn: true, text: "Can’t reach the cloud" }
+            : items.save.kind === "failed"
+              ? { warn: true, text: "Item list not saved · tap to retry" }
+              : items.save.kind === "saving"
+                ? { warn: false, text: "Saving…" }
+                : { warn: false, text: "Connected" };
 
   const nav = (on: boolean) =>
     `relative inline-flex min-h-11 flex-1 items-center justify-center gap-2 px-3 text-[12px] font-medium tracking-[0.14em] uppercase transition-colors after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:origin-left after:bg-sage after:transition-transform after:duration-500 after:ease-[cubic-bezier(0.16,1,0.3,1)] sm:flex-none sm:px-4 ${
@@ -267,7 +295,13 @@ function PosScreen() {
 
   const today = (() => {
     const k = todayKey();
-    const list = sales.filter((x) => dayKey(x.createdAt) === k);
+    // Sales waiting on the iPad count too: the money is in the till.
+    const list = [
+      ...sales,
+      ...pending
+        .map((w) => w.sale)
+        .filter((p) => !sales.some((x) => x.id === p.id)),
+    ].filter((x) => dayKey(x.createdAt) === k);
     return { total: list.reduce((n, x) => n + x.total, 0), bills: list.length };
   })();
 
@@ -324,6 +358,63 @@ function PosScreen() {
   return (
     <div data-theme={theme} className="contents">
       {session.signedOut && <SessionExpired onSignedIn={onSignedIn} />}
+      {stuckOpen && (
+        <Modal
+          title="Offline sales not accepted"
+          onClose={() => setStuckOpen(false)}
+          wide
+        >
+          <p className="text-ink/70 mb-3 text-sm">
+            These were rung up without signal and the cloud turned them down.
+            They are still on this iPad. Try again, or ring the sale up again
+            and remove the old one.
+          </p>
+          <ul className="divide-maroon/10 divide-y">
+            {pending
+              .filter((w) => w.problem)
+              .map((w) => (
+                <li key={w.sale.id} className="space-y-2 py-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-medium">
+                      {w.sale.customerName} ·{" "}
+                      {new Date(w.sale.createdAt).toLocaleString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                    <span className="num">
+                      ₹{w.sale.total.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                  <p className="text-maroon text-sm">{w.problem}</p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => retryWaiting(w.sale.id)}
+                      className="border-maroon/30 text-maroon min-h-11 flex-1 border px-3 text-sm"
+                    >
+                      Try again
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Remove ${w.sale.customerName}'s ₹${w.sale.total} sale from this iPad? This can't be undone.`,
+                          )
+                        )
+                          discardWaiting(w.sale.id);
+                      }}
+                      className="text-loss min-h-11 flex-1 px-3 text-sm underline"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              ))}
+          </ul>
+        </Modal>
+      )}
       <div
         // Hidden and unreachable while locked, but still mounted, so a bill being
         // rung up survives the sign-in.
@@ -411,7 +502,13 @@ function PosScreen() {
             </button>
             <button
               onClick={() =>
-                items.save.kind === "failed" ? items.retry() : void refresh()
+                stuck > 0
+                  ? setStuckOpen(true)
+                  : items.save.kind === "failed"
+                    ? items.retry()
+                    : waiting > 0
+                      ? void flush()
+                      : void refresh()
               }
               className={`inline-flex min-h-11 items-center gap-2 text-xs ${status.warn ? "text-blush" : "text-petal/60"}`}
               aria-label={`${status.text}. Tap to check again.`}
@@ -461,7 +558,14 @@ function PosScreen() {
                 : undefined
             }
             onSave={onSave}
-            onReceipt={(sale) => setReceipt({ sale, fresh: true })}
+            onReceipt={(sale) =>
+              // A sale kept offline has no bill number or receipt link yet:
+              // straight on to the next customer. Its receipt can be sent from
+              // Sales once it has uploaded.
+              sale.invoiceNo
+                ? setReceipt({ sale, fresh: true })
+                : setTill((n) => n + 1)
+            }
             onCheck={onCheck}
           />
         </div>

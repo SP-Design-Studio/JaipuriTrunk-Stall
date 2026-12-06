@@ -267,7 +267,9 @@ export default function Register({
     setSaving(false);
     // Saved: show it as done for a beat, then the receipt opens, and closing the
     // receipt clears this till.
-    if (result.status === "saved") {
+    // Queued (no signal): kept on the iPad and sent later. For the cashier it is
+    // done all the same; the till then clears for the next customer.
+    if (result.status === "saved" || result.status === "queued") {
       setDone(result.sale);
       if (calmMotion()) {
         window.setTimeout(() => onReceipt(result.sale), 200);
@@ -975,7 +977,8 @@ export default function Register({
                     >
                       <path className="reg-check" d="M3.5 10.5 8 15l8.5-9.5" />
                     </svg>
-                    Sale saved · {inr(done.total)}
+                    {done.invoiceNo ? "Sale saved" : "Saved on this iPad"} ·{" "}
+                    {inr(done.total)}
                   </span>
                 ) : (
                   <>
