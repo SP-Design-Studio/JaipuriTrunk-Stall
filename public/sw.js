@@ -136,7 +136,13 @@ self.addEventListener("message", (event) => {
   if (msg === "clear-data")
     event.waitUntil(Promise.all([caches.delete(DATA), caches.delete(PAGES)]));
   else if (msg && msg.type === "warm")
-    event.waitUntil(warm(Array.isArray(msg.urls) ? msg.urls : []));
+    event.waitUntil(
+      warm(Array.isArray(msg.urls) ? msg.urls : []).then(async () => {
+        // Tell the till, so its "Ready offline" check runs again now.
+        for (const c of await self.clients.matchAll({ type: "window" }))
+          c.postMessage("warm-done");
+      }),
+    );
 });
 
 async function keep(cacheName, url, init) {

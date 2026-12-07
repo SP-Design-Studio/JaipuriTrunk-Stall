@@ -31,6 +31,7 @@ import { useSessionWatch } from "./useSessionWatch";
 import { useStock } from "./useStock";
 import { useSales, type SaveResult } from "./useSales";
 import Modal from "./Modal";
+import { useOfflineReady } from "./useOfflineReady";
 
 function Gate({
   title,
@@ -105,6 +106,8 @@ function PosScreen() {
   const templates = useTemplates();
   const stallList = useStalls();
   const stockApi = useStock();
+  // Whether this iPad could open the till with no signal: checked, not assumed.
+  const offline = useOfflineReady();
   // The bill whose phone number is being corrected, if the form is open.
   const [editingPhone, setEditingPhone] = useState<Sale | null>(null);
   /** The list of offline sales the cloud turned down, when open. */
@@ -500,6 +503,50 @@ function PosScreen() {
                 {today.bills} {today.bills === 1 ? "bill" : "bills"}
               </span>
             </button>
+            {offline !== "off" && (
+              <button
+                onClick={() =>
+                  offline === "ready"
+                    ? toast.success(
+                        "Ready offline: this iPad has the till, items, prices and photos. It opens and sells with no signal. Sales upload when it's back.",
+                      )
+                    : offline === "unsupported"
+                      ? toast.warning(
+                          "This browser can't keep the till offline. Open the till in Safari (not private browsing) with internet once.",
+                        )
+                      : offline === "preparing"
+                        ? toast.info(
+                            "Storing the till on this iPad. Keep it open with internet for a minute.",
+                          )
+                        : toast.warning(
+                            "Not ready offline yet. Open the till with internet and keep it open for a minute.",
+                          )
+                }
+                className={`inline-flex min-h-11 items-center gap-2 text-xs ${offline === "ready" ? "text-sage" : "text-blush"}`}
+                aria-label={
+                  offline === "ready"
+                    ? "Ready offline"
+                    : offline === "unsupported"
+                      ? "Offline not available in this browser"
+                      : offline === "preparing"
+                        ? "Getting ready offline"
+                        : "Not ready offline"
+                }
+              >
+                <span aria-hidden="true">
+                  {offline === "ready" ? "✓" : "!"}
+                </span>
+                <span className="hidden md:inline">
+                  {offline === "ready"
+                    ? "Ready offline"
+                    : offline === "unsupported"
+                      ? "Online only · use Safari"
+                      : offline === "preparing"
+                        ? "Getting ready offline…"
+                        : "Not ready offline"}
+                </span>
+              </button>
+            )}
             <button
               onClick={() =>
                 stuck > 0
