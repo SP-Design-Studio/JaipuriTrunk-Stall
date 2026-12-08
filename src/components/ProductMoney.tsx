@@ -1,6 +1,5 @@
 "use client";
 
-import SectionHeading from "./SectionHeading";
 import { useMemo, useState } from "react";
 import type { Catalog } from "@/lib/catalog";
 import { rowsToCsv } from "@/lib/csv";
@@ -27,7 +26,6 @@ import {
   ParetoChart,
 } from "./charts";
 import { PriceVolumeChart } from "./PriceVolumeChart";
-import CountMoney from "./CountMoney";
 import { useToast } from "./Toasts";
 
 /**
@@ -228,7 +226,7 @@ export default function ProductMoney({
   const hasProfit = d.profits.size > 0;
   const th = "px-3 py-2 font-normal";
   // The product column stays put when a wide table scrolls sideways on a phone.
-  const stick = "sticky left-0 z-10 bg-[var(--c-sticky)]";
+  const stick = "sticky left-0 z-10 bg-[#fdf9f4]";
   const num = "num px-3 py-2.5 text-right whitespace-nowrap";
   const head =
     "text-olive/80 border-maroon/15 border-b text-[11px] tracking-[0.14em] uppercase";
@@ -291,17 +289,10 @@ export default function ProductMoney({
         className={`grid grid-cols-2 gap-3 md:grid-cols-3 ${hasProfit ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}
       >
         {[
-          [
-            "Products sold",
-            <CountMoney key="ps" plain value={d.rows.length} />,
-            `${d.pieces} pieces`,
-          ],
+          ["Products sold", String(d.rows.length), `${d.pieces} pieces`],
           [
             "Average per piece",
-            <CountMoney
-              key="ap"
-              value={Math.round(d.net / Math.max(d.pieces, 1))}
-            />,
+            inr(Math.round(d.net / Math.max(d.pieces, 1))),
             `${inr(Math.round(d.gross / Math.max(d.pieces, 1)))} before offers`,
           ],
           [
@@ -313,7 +304,7 @@ export default function ProductMoney({
           ],
           [
             "Net of offers",
-            <CountMoney key="no" value={d.net} />,
+            inr(d.net),
             `${inr(d.gross)} − ${inr(d.offers)} offers`,
           ],
           [
@@ -332,19 +323,16 @@ export default function ProductMoney({
               ]
             : []),
         ].map(([t, v, sub, tone]) => (
-          <div
-            key={t as string}
-            className="border-maroon/15 relative border bg-white/50 px-4 pt-5 pb-4 before:absolute before:top-0 before:left-4 before:h-0.5 before:w-8 before:bg-sage"
-          >
-            <div className="text-olive/80 text-[11px] font-medium tracking-[0.2em] uppercase">
+          <div key={t} className="border-maroon/15 border bg-white/50 p-4">
+            <div className="text-olive/80 text-xs tracking-[0.18em] uppercase">
               {t}
             </div>
             <div
-              className={`font-display num mt-2 truncate text-[1.7rem] leading-none ${tone ?? "text-maroon"}`}
+              className={`font-display mt-1 truncate text-xl ${tone ?? "text-maroon"}`}
             >
               {v}
             </div>
-            {sub && <div className="text-ink/50 mt-2 text-xs">{sub}</div>}
+            {sub && <div className="text-ink/45 mt-0.5 text-xs">{sub}</div>}
           </div>
         ))}
       </div>
@@ -392,7 +380,7 @@ export default function ProductMoney({
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <SectionHeading>Each product</SectionHeading>
+          <h3 className="font-display text-maroon text-lg">Each product</h3>
           <div className="flex flex-wrap gap-2">
             <div
               className="flex gap-2"
@@ -468,11 +456,11 @@ export default function ProductMoney({
             <tbody className="divide-maroon/10 divide-y">
               {sorted.map((r, i) => {
                 const x = d.detail.get(r.key);
-                const tint = i === 0 ? "bg-[var(--c-hilite)]" : "";
+                const tint = i === 0 ? "bg-[#faeee3]" : "";
                 return (
                   <tr key={r.key} className={tint}>
                     <td
-                      className={`px-3 py-2.5 ${stick} ${i === 0 ? "bg-[var(--c-hilite)]" : ""}`}
+                      className={`px-3 py-2.5 ${stick} ${i === 0 ? "bg-[#faeee3]" : ""}`}
                     >
                       <div className="font-semibold">
                         {r.name}
@@ -620,7 +608,7 @@ export default function ProductMoney({
 
       <div className="grid gap-5 md:grid-cols-2">
         <section className="space-y-2">
-          <SectionHeading>By category</SectionHeading>
+          <h3 className="font-display text-maroon text-lg">By category</h3>
           <div className={box}>
             <table className="w-full text-left text-sm">
               <thead className={head}>
@@ -654,7 +642,7 @@ export default function ProductMoney({
         </section>
 
         <section className="space-y-2">
-          <SectionHeading>By price point</SectionHeading>
+          <h3 className="font-display text-maroon text-lg">By price point</h3>
           <div className={box}>
             <table className="w-full text-left text-sm">
               <thead className={head}>
@@ -692,7 +680,7 @@ export default function ProductMoney({
             ] as const
           ).map(([title, list]) => (
             <section key={title} className="space-y-2">
-              <SectionHeading>{title}</SectionHeading>
+              <h3 className="font-display text-maroon text-lg">{title}</h3>
               <div className={box}>
                 {list.length === 0 ? (
                   <p className="text-ink/45 p-3 text-sm">None recorded.</p>
@@ -719,7 +707,9 @@ export default function ProductMoney({
       )}
 
       <section className="space-y-2">
-        <SectionHeading>Not sold in this list</SectionHeading>
+        <h3 className="font-display text-maroon text-lg">
+          Not sold in this list
+        </h3>
         {d.neverSold.length === 0 ? (
           <p className="text-ink/50 text-sm">
             Every product in your list sold at least once here.

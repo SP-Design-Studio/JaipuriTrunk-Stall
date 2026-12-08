@@ -81,7 +81,7 @@ const Receipt = forwardRef<
       style={{
         width: 360,
         color: C.ink,
-        fontFamily: "var(--font-receipt-body)",
+        fontFamily: "var(--font-body)",
       }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -246,14 +246,11 @@ const Receipt = forwardRef<
               fontSize: 20,
             }}
           >
-            <span style={{ fontFamily: "var(--font-receipt-display)" }}>
+            <span style={{ fontFamily: "var(--font-display)" }}>
               Total paid
             </span>
             <span
-              style={{
-                fontFamily: "var(--font-receipt-display)",
-                color: C.maroon,
-              }}
+              style={{ fontFamily: "var(--font-display)", color: C.maroon }}
             >
               {inr(sale.total)}
             </span>
@@ -305,7 +302,7 @@ const Receipt = forwardRef<
         >
           <div
             style={{
-              fontFamily: "var(--font-receipt-display)",
+              fontFamily: "var(--font-display)",
               fontSize: 14,
               color: C.ink,
             }}

@@ -12,15 +12,6 @@ import ManageItems from "./ManageItems";
 import ReceiptSheet from "./ReceiptSheet";
 import Register from "./Register";
 import Analysis from "./Analysis";
-import Arrival from "./Arrival";
-import OpeningScreen from "./OpeningScreen";
-import { DEPART_KEY, arrivingNow, calmMotion, leaveNote } from "@/lib/fly";
-import { useHandOff } from "./Handover";
-import CountMoney from "./CountMoney";
-import Icon, { type IconName } from "./Icon";
-import { dayKey, todayKey } from "@/lib/time";
-import { greetingFor } from "@/lib/greeting";
-import { useRegisterTheme } from "@/lib/useRegisterTheme";
 import Sales from "./Sales";
 import SessionExpired from "./SessionExpired";
 import { ToastProvider, useToast } from "./Toasts";
@@ -30,8 +21,6 @@ import { useReviews } from "./useReviews";
 import { useSessionWatch } from "./useSessionWatch";
 import { useStock } from "./useStock";
 import { useSales, type SaveResult } from "./useSales";
-import Modal from "./Modal";
-import { useOfflineReady } from "./useOfflineReady";
 
 function Gate({
   title,
@@ -64,28 +53,9 @@ export default function Pos() {
   );
 }
 
-/** Wraps a page so it eases in whenever you switch to it. */
-function Page({ children }: { children: React.ReactNode }) {
-  return <div className="page-in flex min-h-0 flex-1 flex-col">{children}</div>;
-}
-
 function PosScreen() {
   const router = useRouter();
   const toast = useToast();
-  /** Just signed in: the monogram flies into the header (see Arrival). */
-  const [arriving] = useState(arrivingNow);
-  const handOff = useHandOff();
-  /** Light or dark for the whole till, chosen in Settings. */
-  const [theme] = useRegisterTheme();
-  const [greeting, setGreeting] = useState(() => greetingFor(new Date()));
-  useEffect(() => {
-    // Keeps "Good morning" honest through the day.
-    const t = window.setInterval(
-      () => setGreeting(greetingFor(new Date())),
-      5 * 60_000,
-    );
-    return () => window.clearInterval(t);
-  }, []);
   const {
     sales,
     cancelled,
@@ -93,10 +63,6 @@ function PosScreen() {
     conn,
     refresh,
     save,
-    pending,
-    flush,
-    retryWaiting,
-    discardWaiting,
     clear,
     patch,
     setCancelled,
@@ -106,19 +72,15 @@ function PosScreen() {
   const templates = useTemplates();
   const stallList = useStalls();
   const stockApi = useStock();
-  // Whether this iPad could open the till with no signal: checked, not assumed.
-  const offline = useOfflineReady();
   // The bill whose phone number is being corrected, if the form is open.
   const [editingPhone, setEditingPhone] = useState<Sale | null>(null);
-  /** The list of offline sales the cloud turned down, when open. */
-  const [stuckOpen, setStuckOpen] = useState(false);
   const reviewsApi = useReviews();
   // A session that has timed out locks the whole till (see SessionExpired).
   const session = useSessionWatch(conn === "signedOut");
   const [view, setView] = useState<
     "register" | "sales" | "analysis" | "items" | "settings"
   >("register");
-  /** Bumped after each sale: the Register clears its bill when this changes. */
+  /** Bumped after each sale: remounting is the whole "clear the till" logic. */
   const [till, setTill] = useState(0);
   const [receipt, setReceipt] = useState<{ sale: Sale; fresh: boolean } | null>(
     null,
@@ -128,14 +90,10 @@ function PosScreen() {
   async function onSave(sale: Sale): Promise<SaveResult> {
     const result = await save(sale);
     if (result.status === "saved") {
-      // The Register shows the sale as done for a beat, then asks for the receipt.
+      setReceipt({ sale: result.sale, fresh: true });
       toast.success(`Sale saved · ${result.sale.invoiceNo}`);
       // The server has lowered the counts; pick up the new numbers.
       void stockApi.refresh();
-    } else if (result.status === "queued") {
-      toast.info(
-        "No signal: sale kept on this iPad. It uploads by itself when the signal is back.",
-      );
     } else {
       toast.error(`Sale not saved: ${result.message}`);
     }
@@ -148,9 +106,7 @@ function PosScreen() {
     const was = lastConn.current;
     lastConn.current = conn;
     if (conn === "down" && was !== "down")
-      toast.error(
-        "Can’t reach the cloud. Sales are kept on this iPad until it’s back.",
-      );
+      toast.error("Can’t reach the cloud. Nothing is saved until it’s back.");
     else if (conn === "ok" && was === "down") toast.success("Back online.");
     else if (conn === "signedOut" && was !== "signedOut")
       toast.warning("You’ve been signed out. Sign in again to keep selling.");
@@ -205,24 +161,16 @@ function PosScreen() {
   }
 
   async function signOut() {
-    // The monogram leaves the header for the middle of a maroon screen; the
-    // sign-in page then lands it back on its own monogram (see Handover). The
-    // session ends only AFTER that: while it plays, a refresh that got a "signed
-    // out" answer would throw up the lock screen and hide the header mid-flight.
-    if (!calmMotion() && leaveNote(DEPART_KEY))
-      await handOff.run(
-        document.querySelector<HTMLElement>("[data-till-mark]"),
-        "Closing the till",
-      );
     await fetch("/api/logout", { method: "POST" }).catch(() => {});
-    // The shop's lists leave the iPad with the person. Sales still waiting to
-    // upload stay: they are money taken, and go up after the next sign-in.
-    navigator.serviceWorker?.controller?.postMessage("clear-data");
     router.replace("/login");
   }
 
   if (items.phase === "loading") {
-    return <OpeningScreen />;
+    return (
+      <div className="bg-cream text-maroon/60 grid h-dvh place-items-center text-sm tracking-[0.2em] uppercase">
+        Opening the till…
+      </div>
+    );
   }
   if (items.phase === "notSetUp") {
     return (
@@ -252,8 +200,8 @@ function PosScreen() {
     return (
       <Gate title="Can’t reach the cloud">
         <p>
-          Check the Wi-Fi or the hotspot. Once the till has been opened with
-          internet, it opens and sells without it too.
+          Check the Wi-Fi or the hotspot. Nothing is stored on this iPad, so the
+          till waits for a connection.
         </p>
         <button onClick={() => void items.reload()} className={gateButton}>
           Try again
@@ -266,89 +214,21 @@ function PosScreen() {
     (x) => x.id === stallList.currentId,
   );
 
-  const waiting = pending.filter((w) => !w.problem).length;
-  const stuck = pending.length - waiting;
   const status =
-    stuck > 0
-      ? {
-          warn: true,
-          text: `${stuck} offline ${stuck === 1 ? "sale" : "sales"} not accepted · tap`,
-        }
-      : waiting > 0
-        ? {
-            warn: true,
-            text: `${waiting} ${waiting === 1 ? "sale" : "sales"} waiting to upload`,
-          }
-        : conn === "signedOut"
-          ? { warn: true, text: "Signed out" }
-          : conn === "down"
-            ? { warn: true, text: "Can’t reach the cloud" }
-            : items.save.kind === "failed"
-              ? { warn: true, text: "Item list not saved · tap to retry" }
-              : items.save.kind === "saving"
-                ? { warn: false, text: "Saving…" }
-                : { warn: false, text: "Connected" };
+    conn === "signedOut"
+      ? { warn: true, text: "Signed out" }
+      : conn === "down"
+        ? { warn: true, text: "Can’t reach the cloud" }
+        : items.save.kind === "failed"
+          ? { warn: true, text: "Item list not saved · tap to retry" }
+          : items.save.kind === "saving"
+            ? { warn: false, text: "Saving…" }
+            : { warn: false, text: "Connected" };
 
   const nav = (on: boolean) =>
-    `relative inline-flex min-h-11 flex-1 items-center justify-center gap-2 px-3 text-[12px] font-medium tracking-[0.14em] uppercase transition-colors after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:origin-left after:bg-sage after:transition-transform after:duration-500 after:ease-[cubic-bezier(0.16,1,0.3,1)] sm:flex-none sm:px-4 ${
-      on
-        ? "text-cream after:scale-x-100"
-        : "text-petal/65 hover:text-cream after:scale-x-0"
+    `inline-flex min-h-11 flex-1 items-center justify-center px-3 text-sm transition-colors sm:flex-none sm:px-5 ${
+      on ? "bg-petal text-maroon-deep" : "text-petal/80 hover:text-petal"
     }`;
-
-  const today = (() => {
-    const k = todayKey();
-    // Sales waiting on the iPad count too: the money is in the till.
-    const list = [
-      ...sales,
-      ...pending
-        .map((w) => w.sale)
-        .filter((p) => !sales.some((x) => x.id === p.id)),
-    ].filter((x) => dayKey(x.createdAt) === k);
-    return { total: list.reduce((n, x) => n + x.total, 0), bills: list.length };
-  })();
-
-  const tabs: {
-    id: typeof view;
-    label: string;
-    icon: IconName;
-    go: () => void;
-  }[] = [
-    {
-      id: "register",
-      label: "Register",
-      icon: "bag",
-      go: () => setView("register"),
-    },
-    {
-      id: "sales",
-      label: "Sales",
-      icon: "receipt",
-      go: () => {
-        setView("sales");
-        void refresh();
-        void stockApi.refresh();
-        void reviewsApi.refresh();
-      },
-    },
-    {
-      id: "analysis",
-      label: "Analysis",
-      icon: "chart",
-      go: () => {
-        setView("analysis");
-        void refresh();
-        void reviewsApi.refresh();
-      },
-    },
-    { id: "items", label: "Items", icon: "box", go: () => setView("items") },
-    {
-      id: "settings",
-      label: "Settings",
-      icon: "sliders",
-      go: () => setView("settings"),
-    },
-  ];
 
   /** After signing in again, pick up anything that changed while locked. */
   function onSignedIn() {
@@ -359,225 +239,120 @@ function PosScreen() {
   }
 
   return (
-    <div data-theme={theme} className="contents">
+    <>
       {session.signedOut && <SessionExpired onSignedIn={onSignedIn} />}
-      {stuckOpen && (
-        <Modal
-          title="Offline sales not accepted"
-          onClose={() => setStuckOpen(false)}
-          wide
-        >
-          <p className="text-ink/70 mb-3 text-sm">
-            These were rung up without signal and the cloud turned them down.
-            They are still on this iPad. Try again, or ring the sale up again
-            and remove the old one.
-          </p>
-          <ul className="divide-maroon/10 divide-y">
-            {pending
-              .filter((w) => w.problem)
-              .map((w) => (
-                <li key={w.sale.id} className="space-y-2 py-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-medium">
-                      {w.sale.customerName} ·{" "}
-                      {new Date(w.sale.createdAt).toLocaleString("en-IN", {
-                        day: "numeric",
-                        month: "short",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                    <span className="num">
-                      ₹{w.sale.total.toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                  <p className="text-maroon text-sm">{w.problem}</p>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => retryWaiting(w.sale.id)}
-                      className="border-maroon/30 text-maroon min-h-11 flex-1 border px-3 text-sm"
-                    >
-                      Try again
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Remove ${w.sale.customerName}'s ₹${w.sale.total} sale from this iPad? This can't be undone.`,
-                          )
-                        )
-                          discardWaiting(w.sale.id);
-                      }}
-                      className="text-loss min-h-11 flex-1 px-3 text-sm underline"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))}
-          </ul>
-        </Modal>
-      )}
       <div
         // Hidden and unreachable while locked, but still mounted, so a bill being
         // rung up survives the sign-in.
         inert={session.signedOut}
         aria-hidden={session.signedOut}
-        className={`${arriving ? "" : "till-enter"} bg-cream text-ink fixed inset-0 flex flex-col overflow-clip ${session.signedOut ? "invisible" : ""}`}
+        className={`bg-cream text-ink fixed inset-0 flex flex-col overflow-clip ${session.signedOut ? "invisible" : ""}`}
       >
-        <header className="till-header till-bar text-petal flex flex-wrap items-center justify-between gap-x-4 px-3 py-1 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-5 sm:py-2.5">
-          {/* Three columns on wider screens, so the menu sits in the exact middle
-            whatever the widths of the name and the status on either side. */}
-          <div className="flex min-w-0 items-center gap-3.5">
+        <header className="bg-maroon-deep text-petal flex flex-wrap items-center justify-between gap-x-3 px-3 py-1 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-4 sm:py-2">
+          {/* Three equal-weight columns on wider screens, so the menu sits in the
+            exact middle whatever the widths of the name and the status on either side. */}
+          <div className="flex min-w-0 items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/monogram-orange.png"
               alt=""
-              data-till-mark
               className="h-9 w-auto sm:h-11"
             />
-            <div className="min-w-0 leading-tight">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/images/wordmark-orange.png"
-                alt={BUSINESS.name}
-                className="h-4 w-auto sm:h-[1.15rem]"
-              />
-              {/* A greeting and where the till is today: a little company for the day. */}
-              <p className="text-petal/60 mt-1.5 flex min-w-0 items-center gap-2 text-[11px] tracking-[0.1em]">
-                <span className="hidden shrink-0 sm:inline">{greeting}</span>
-                {stall ? (
-                  <button
-                    onClick={() => setView("settings")}
-                    className="text-cream hover:text-sage flex min-w-0 items-center gap-1.5 truncate font-medium tracking-[0.12em] uppercase transition-colors sm:before:mr-0.5 sm:before:text-petal/35 sm:before:content-['·']"
-                    title="Current stall — tap to change in Settings"
-                  >
-                    <span className="truncate">{stall.name}</span>
-                  </button>
-                ) : (stallList.stalls?.length ?? 0) > 0 ? (
-                  <button
-                    onClick={() => setView("settings")}
-                    className="max-w-40 truncate bg-amber-400 px-2 py-0.5 text-[11px] font-semibold text-amber-950"
-                    title="Bills aren’t being recorded against any stall"
-                  >
-                    No stall started
-                  </button>
-                ) : (
-                  <span className="text-petal/60 uppercase">Stall</span>
-                )}
-              </p>
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/wordmark-orange.png"
+              alt={BUSINESS.name}
+              className="h-5 w-auto sm:h-6"
+            />
+            {stall ? (
+              <button
+                onClick={() => setView("settings")}
+                className="text-petal/80 hover:text-petal max-w-40 truncate text-xs tracking-[0.12em] uppercase underline-offset-4 hover:underline"
+                title="Current stall — tap to change in Settings"
+              >
+                {stall.name}
+              </button>
+            ) : (stallList.stalls?.length ?? 0) > 0 ? (
+              <button
+                onClick={() => setView("settings")}
+                className="max-w-40 truncate bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950"
+                title="Bills aren’t being recorded against any stall"
+              >
+                No stall started
+              </button>
+            ) : (
+              <span className="text-petal/60 hidden text-xs tracking-[0.2em] uppercase sm:inline">
+                Stall
+              </span>
+            )}
           </div>
 
           <nav
             className="order-last flex w-full sm:order-none sm:w-auto sm:justify-self-center"
             aria-label="Sections"
           >
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                onClick={t.go}
-                aria-current={view === t.id ? "page" : undefined}
-                className={nav(view === t.id)}
-              >
-                <Icon name={t.icon} className="size-[18px]" />
-                <span className="hidden min-[420px]:inline">{t.label}</span>
-              </button>
-            ))}
+            <button
+              onClick={() => setView("register")}
+              className={nav(view === "register")}
+            >
+              Register
+            </button>
+            <button
+              onClick={() => {
+                setView("sales");
+                void refresh();
+                void stockApi.refresh();
+                void reviewsApi.refresh();
+              }}
+              className={nav(view === "sales")}
+            >
+              Sales
+            </button>
+            <button
+              onClick={() => {
+                setView("analysis");
+                void refresh();
+                void reviewsApi.refresh();
+              }}
+              className={nav(view === "analysis")}
+            >
+              Analysis
+            </button>
+            <button
+              onClick={() => setView("items")}
+              className={nav(view === "items")}
+            >
+              Items
+            </button>
+            <button
+              onClick={() => setView("settings")}
+              className={nav(view === "settings")}
+            >
+              Settings
+            </button>
           </nav>
 
-          <div className="flex items-center gap-2 sm:justify-self-end sm:gap-4">
-            {/* Today at a glance: opens the bills. */}
-            <button
-              onClick={tabs[1].go}
-              className="border-petal/15 hover:border-sage/60 hidden min-h-11 items-center gap-3 border px-3.5 text-left transition-colors lg:flex"
-              title="Today's takings. Tap for the bills."
-            >
-              <span className="text-petal/55 text-[10px] tracking-[0.22em] uppercase">
-                Today
-              </span>
-              <span className="font-display text-cream num text-lg leading-none">
-                <CountMoney value={today.total} />
-              </span>
-              <span className="text-petal/55 num text-xs">
-                {today.bills} {today.bills === 1 ? "bill" : "bills"}
-              </span>
-            </button>
-            {offline !== "off" && (
-              <button
-                onClick={() =>
-                  offline === "ready"
-                    ? toast.success(
-                        "Ready offline: this iPad has the till, items, prices and photos. It opens and sells with no signal. Sales upload when it's back.",
-                      )
-                    : offline === "unsupported"
-                      ? toast.warning(
-                          "This browser can't keep the till offline. Open the till in Safari (not private browsing) with internet once.",
-                        )
-                      : offline === "preparing"
-                        ? toast.info(
-                            "Storing the till on this iPad. Keep it open with internet for a minute.",
-                          )
-                        : toast.warning(
-                            "Not ready offline yet. Open the till with internet and keep it open for a minute.",
-                          )
-                }
-                className={`inline-flex min-h-11 items-center gap-2 text-xs ${offline === "ready" ? "text-sage" : "text-blush"}`}
-                aria-label={
-                  offline === "ready"
-                    ? "Ready offline"
-                    : offline === "unsupported"
-                      ? "Offline not available in this browser"
-                      : offline === "preparing"
-                        ? "Getting ready offline"
-                        : "Not ready offline"
-                }
-              >
-                <span aria-hidden="true">
-                  {offline === "ready" ? "✓" : "!"}
-                </span>
-                <span className="hidden md:inline">
-                  {offline === "ready"
-                    ? "Ready offline"
-                    : offline === "unsupported"
-                      ? "Online only · use Safari"
-                      : offline === "preparing"
-                        ? "Getting ready offline…"
-                        : "Not ready offline"}
-                </span>
-              </button>
-            )}
+          <div className="flex items-center gap-1 sm:justify-self-end sm:gap-3">
             <button
               onClick={() =>
-                stuck > 0
-                  ? setStuckOpen(true)
-                  : items.save.kind === "failed"
-                    ? items.retry()
-                    : waiting > 0
-                      ? void flush()
-                      : void refresh()
+                items.save.kind === "failed" ? items.retry() : void refresh()
               }
-              className={`inline-flex min-h-11 items-center gap-2 text-xs ${status.warn ? "text-blush" : "text-petal/60"}`}
+              className={`inline-flex min-h-11 items-center gap-2 text-xs ${status.warn ? "text-blush" : "text-petal/70"}`}
               aria-label={`${status.text}. Tap to check again.`}
             >
               <span
-                className={`size-2 rounded-full ${status.warn ? "bg-blush" : "soft-pulse bg-sage"}`}
+                className={`size-2 rounded-full ${status.warn ? "bg-blush" : "bg-sage"}`}
                 aria-hidden="true"
               />
-              <span className={status.warn ? "" : "hidden xl:inline"}>
+              <span className={status.warn ? "" : "hidden sm:inline"}>
                 {status.text}
               </span>
             </button>
-            {/* Sign out is something you must be able to find: a clear button, not a whisper. */}
             <button
               onClick={signOut}
-              className="border-petal/30 text-cream hover:border-sage hover:text-sage group inline-flex min-h-11 items-center gap-2 border px-3.5 text-[12px] font-medium tracking-[0.14em] uppercase transition-colors"
+              className="text-petal/60 hover:text-petal min-h-11 px-1 text-xs"
             >
-              <Icon
-                name="logout"
-                className="size-[18px] transition-transform duration-300 group-hover:translate-x-0.5"
-              />
-              <span className="hidden sm:inline">Sign out</span>
+              Sign out
             </button>
           </div>
         </header>
@@ -589,7 +364,7 @@ function PosScreen() {
           className={`${view === "register" ? "flex" : "hidden"} min-h-0 flex-1 flex-col`}
         >
           <Register
-            till={till}
+            key={till}
             catalog={items.catalog}
             qr={qr.image}
             stock={stockApi.stock}
@@ -605,70 +380,54 @@ function PosScreen() {
                 : undefined
             }
             onSave={onSave}
-            onReceipt={(sale) =>
-              // A sale kept offline has no bill number or receipt link yet:
-              // straight on to the next customer. Its receipt can be sent from
-              // Sales once it has uploaded.
-              sale.invoiceNo
-                ? setReceipt({ sale, fresh: true })
-                : setTill((n) => n + 1)
-            }
             onCheck={onCheck}
           />
         </div>
         {view === "sales" && (
-          <Page>
-            <Sales
-              sales={sales}
-              cancelled={cancelled}
-              templates={templates.saved}
-              currentStall={stall?.name}
-              stalls={stallList.stalls ?? []}
-              catalog={items.catalog}
-              stock={stockApi.stock}
-              reviews={reviewsApi.reviews}
-              reviewStatuses={reviewsApi.statuses}
-              onEditPhone={setEditingPhone}
-              onReviewAsked={() => void reviewsApi.refresh()}
-              onOpen={(sale) => setReceipt({ sale, fresh: false })}
-            />
-          </Page>
+          <Sales
+            sales={sales}
+            cancelled={cancelled}
+            templates={templates.saved}
+            currentStall={stall?.name}
+            stalls={stallList.stalls ?? []}
+            catalog={items.catalog}
+            stock={stockApi.stock}
+            reviews={reviewsApi.reviews}
+            reviewStatuses={reviewsApi.statuses}
+            onEditPhone={setEditingPhone}
+            onReviewAsked={() => void reviewsApi.refresh()}
+            onOpen={(sale) => setReceipt({ sale, fresh: false })}
+          />
         )}
         {view === "analysis" && (
-          <Page>
-            <Analysis
-              sales={sales}
-              catalog={items.catalog}
-              reviews={reviewsApi.reviews}
-              stalls={stallList.stalls ?? []}
-              currentStall={stall?.name}
-              stock={stockApi.stock}
-            />
-          </Page>
+          <Analysis
+            sales={sales}
+            catalog={items.catalog}
+            reviews={reviewsApi.reviews}
+            stalls={stallList.stalls ?? []}
+            currentStall={stall?.name}
+            stock={stockApi.stock}
+          />
         )}
         {view === "items" && (
-          <Page>
-            <ManageItems
-              catalog={items.catalog}
-              status={items.save}
-              onChange={items.update}
-              onRetry={items.retry}
-              stock={stockApi.stock}
-              onStock={(id, q) => void stockApi.set(id, q)}
-            />
-          </Page>
+          <ManageItems
+            catalog={items.catalog}
+            status={items.save}
+            onChange={items.update}
+            onRetry={items.retry}
+            stock={stockApi.stock}
+            onStock={(id, q) => void stockApi.set(id, q)}
+          />
         )}
         {view === "settings" && (
-          <Page>
-            <Settings
-              qr={qr}
-              stallList={stallList}
-              templates={templates}
-              sales={everything}
-              onWiped={clear}
-              onRestored={() => void refresh()}
-            />
-          </Page>
+          <Settings
+            qr={qr}
+            stallList={stallList}
+            templates={templates}
+            sales={everything}
+            onWiped={clear}
+            onRestored={() => void refresh()}
+          />
         )}
 
         {receipt && (
@@ -707,8 +466,6 @@ function PosScreen() {
           />
         )}
       </div>
-      <Arrival />
-      {handOff.overlay}
-    </div>
+    </>
   );
 }

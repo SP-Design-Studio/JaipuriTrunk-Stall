@@ -12,8 +12,6 @@ import {
 import { receiptBase } from "@/lib/receiptBase";
 import { prettyDate, prettyTime } from "@/lib/time";
 import type { Sale } from "@/lib/types";
-import Icon from "./Icon";
-import { exitCollapse } from "@/lib/exitGhost";
 import Modal from "./Modal";
 import { useToast } from "./Toasts";
 import Receipt from "./Receipt";
@@ -63,10 +61,6 @@ export default function ReceiptSheet({
   const toastOnce = useToast();
   const [note, setNote] = useState("");
   const [cancelling, setCancelling] = useState(false);
-  /** The "More" list under the main actions. */
-  const [more, setMore] = useState(false);
-  /** The link was just copied: its tile shows a tick for a moment. */
-  const [copied, setCopied] = useState(false);
   const [reason, setReason] = useState("");
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
@@ -105,9 +99,7 @@ export default function ReceiptSheet({
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
-      setNote("Link copied");
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
+      setNote("Link copied.");
       toast.success("Receipt link copied.");
     } catch {
       setNote(link);
@@ -147,23 +139,9 @@ export default function ReceiptSheet({
   }
 
   const ready = Boolean(named);
-  // The main button: solid maroon with a layer that sweeps across on hover.
-  const primary =
-    "group relative flex min-h-14 w-full items-center justify-between overflow-hidden rounded-xl bg-maroon px-5 text-[15px] font-medium tracking-wide text-cream transition-transform duration-300 active:scale-[0.99]";
-  const sweep =
-    "absolute inset-0 -translate-x-full bg-maroon-deep transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-0";
-  // A small square action: its picture above, its name below.
-  const tile =
-    "group flex min-h-[4.75rem] flex-col items-center justify-center gap-1.5 border border-maroon/20 text-[13px] font-medium tracking-wide text-maroon transition-[background-color,border-color,transform] duration-300 hover:-translate-y-0.5 hover:border-maroon/50 hover:bg-petal disabled:opacity-50";
-  const tileIcon =
-    "size-[22px] transition-transform duration-300 group-hover:scale-110";
-  // A quiet outlined button, for the smaller actions.
-  const quiet =
-    "border-maroon/25 text-maroon hover:bg-petal inline-flex min-h-11 items-center justify-center border px-3 text-[13px] font-medium tracking-wide transition-colors disabled:opacity-45";
-  // A row inside the More list.
-  const row =
-    "flex min-h-12 w-full items-center gap-3 text-left text-sm text-ink/80 transition-colors hover:text-maroon";
-  const chev = "text-ink/35 size-4";
+  const btn =
+    "inline-flex min-h-12 w-full items-center justify-center px-4 text-sm font-semibold tracking-wide transition-colors disabled:opacity-45";
+  const outline = `${btn} border-maroon/30 text-maroon border hover:bg-petal`;
 
   return (
     <Modal
@@ -176,11 +154,10 @@ export default function ReceiptSheet({
       }
       onClose={onClose}
       large
-      still
     >
       <div className="grid gap-4 md:grid-cols-[384px_1fr]">
         <div
-          className="bg-petal/60 relative max-h-[38dvh] overflow-y-auto rounded-xl p-3 md:max-h-[72dvh]"
+          className="max-h-[38dvh] overflow-y-auto bg-petal/60 p-3 md:max-h-[72dvh]"
           data-files-ready={ready}
         >
           <div className="relative mx-auto w-[360px] max-w-full">
@@ -190,40 +167,31 @@ export default function ReceiptSheet({
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
               >
-                <span className="stamp-in text-loss border-loss -rotate-12 border-4 px-4 py-1 text-4xl font-bold tracking-widest opacity-60">
+                <span className="text-loss border-loss -rotate-12 border-4 px-4 py-1 text-4xl font-bold tracking-widest opacity-60">
                   CANCELLED
                 </span>
               </div>
             )}
           </div>
-          {/* The slip is revealed from the top, as if printing. This cover sits
-              beside the receipt, not around it, so the image made of the receipt
-              is never affected. */}
-          <div
-            aria-hidden="true"
-            className="print-cover pointer-events-none absolute inset-0"
-          />
         </div>
 
-        <div className="sheet-rise flex flex-col gap-4 md:self-start">
+        <div className="space-y-2 md:self-start">
           {failed && (
             <p role="alert" className="text-maroon text-sm">
               Couldn’t make the receipt files. The sale is saved; close this and
               open it again from Sales.
             </p>
           )}
-
           {cancelled && (
-            <div className="reg-rise border-loss/40 bg-loss/5 space-y-2 border p-4 text-sm">
-              <p className="text-loss flex items-center gap-2 font-semibold">
-                <Icon name="ban" className="size-4" />
+            <div className="border-loss/40 bg-loss/5 space-y-1 border p-3 text-sm">
+              <p className="text-loss font-semibold">
                 Cancelled {prettyDate(sale.cancelledAt!)},{" "}
                 {prettyTime(sale.cancelledAt!)}
               </p>
-              <p className="text-ink/80">
+              <p className="text-ink/75">
                 {sale.cancelReason || "No reason was given."}
               </p>
-              <p className="text-ink/55 text-xs leading-relaxed">
+              <p className="text-ink/55 text-xs">
                 It is not counted in takings or analysis, and its pieces went
                 back into stock. The bill number stays on record. The customer’s
                 link now says it was cancelled.
@@ -232,9 +200,8 @@ export default function ReceiptSheet({
                 <button
                   onClick={() => void run(null)}
                   disabled={working}
-                  className={`${quiet} mt-1 gap-2 px-4`}
+                  className="border-maroon/30 text-maroon hover:bg-petal mt-1 min-h-11 border px-4 text-sm font-semibold disabled:opacity-45"
                 >
-                  <Icon name="undo" className="size-4" />
                   {working ? "Restoring…" : "Restore this bill"}
                 </button>
               )}
@@ -245,85 +212,57 @@ export default function ReceiptSheet({
               )}
             </div>
           )}
-
           {!cancelled && (
             <>
-              {/* Who it goes to: an initial, the name, the number, and a pencil. */}
-              <div className="flex items-center gap-3.5">
-                <span
-                  aria-hidden="true"
-                  className="font-display bg-maroon text-cream grid size-12 shrink-0 place-items-center rounded-full text-xl"
-                >
-                  {(sale.customerName || "W").trim().charAt(0).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-display text-maroon truncate text-xl leading-tight">
-                    {sale.customerName || "Walk-in"}
-                  </p>
-                  <p className="text-ink/55 num mt-0.5 flex items-center gap-1.5 truncate text-sm">
-                    <Icon name="phone" className="size-3.5 shrink-0" />
-                    {sale.customerPhone || "No WhatsApp number yet"}
-                  </p>
-                </div>
-                {onEditPhone && (
+              <p className="text-olive/80 text-xs tracking-[0.18em] uppercase">
+                Send the receipt
+              </p>
+              {/* Where the device can share files (an iPad or phone), one Share button
+              per file: its share sheet already has Save to Files and Print. Where it
+              can't (a desktop browser), Share would only download, so the buttons
+              say Download instead. */}
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["Image (PNG)", "png"],
+                    ["PDF", "pdf"],
+                  ] as const
+                ).map(([label, kind]) => (
                   <button
-                    onClick={() => onEditPhone(sale)}
-                    aria-label={
-                      sale.customerPhone
-                        ? "Edit the WhatsApp number"
-                        : "Add a WhatsApp number"
-                    }
-                    title={sale.customerPhone ? "Edit number" : "Add number"}
-                    className="text-ink/55 hover:text-maroon hover:bg-petal grid size-11 shrink-0 place-items-center transition-colors"
+                    key={kind}
+                    onClick={() => share(named?.[kind])}
+                    disabled={!ready}
+                    className={`${btn} bg-maroon text-cream hover:bg-maroon-deep`}
                   >
-                    <Icon name="pencil" className="size-[18px]" />
-                  </button>
-                )}
-              </div>
-
-              {/* The one thing to do: send it. A solid layer sweeps across on hover. */}
-              {sale.customerPhone ? (
-                <a
-                  href={waLink(
-                    sale.customerPhone,
-                    receiptText(sale, link, templates, reviewLink),
-                  )}
-                  className={primary}
-                >
-                  <span aria-hidden="true" className={sweep} />
-                  <span className="relative flex items-center gap-3">
-                    <Icon name="send" className="size-5" />
-                    Send on WhatsApp
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="bg-cream/15 relative grid size-8 place-items-center rounded-full transition-transform duration-500 group-hover:translate-x-1"
-                  >
-                    <Icon name="arrow" className="size-4" />
-                  </span>
-                </a>
-              ) : (
-                <button
-                  onClick={() => share(named?.png)}
-                  disabled={!ready}
-                  className={`${primary} disabled:opacity-60`}
-                >
-                  <span aria-hidden="true" className={sweep} />
-                  <span className="relative flex items-center gap-3">
-                    <Icon name="send" className="size-5" />
                     {!ready
                       ? "Preparing…"
                       : canShareFiles
-                        ? "Share the receipt"
-                        : "Download the receipt"}
+                        ? `Share ${label}`
+                        : `Download ${label}`}
+                  </button>
+                ))}
+              </div>
+              {canShareFiles && (
+                <p className="text-ink/50 text-xs">
+                  To keep a copy or print it, choose Save to Files or Print in
+                  the share sheet.
+                </p>
+              )}
+
+              {onEditPhone && (
+                <div className="border-maroon/15 flex items-center justify-between gap-2 border-t pt-2 text-sm">
+                  <span className="text-ink/70 min-w-0 truncate">
+                    {sale.customerPhone
+                      ? `WhatsApp: ${sale.customerPhone}`
+                      : "No WhatsApp number"}
                   </span>
-                  <span
-                    aria-hidden="true"
-                    className="bg-cream/15 relative grid size-8 place-items-center rounded-full transition-transform duration-500 group-hover:translate-x-1"
+                  <button
+                    onClick={() => onEditPhone(sale)}
+                    className="text-maroon min-h-11 shrink-0 px-2 underline"
                   >
-                    <Icon name="arrow" className="size-4" />
-                  </span>
-                </button>
+                    {sale.customerPhone ? "Edit number" : "Add number"}
+                  </button>
+                </div>
               )}
               {!link && (
                 <p role="alert" className="text-maroon text-sm">
@@ -332,161 +271,77 @@ export default function ReceiptSheet({
                   redeploy, and new receipts will carry the link.
                 </p>
               )}
-
-              {/* Keep a copy: three tiles, each with its own picture. */}
-              <div>
-                <p className="text-ink/45 mb-2 text-[11px] tracking-[0.24em] uppercase">
-                  Keep a copy
-                </p>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {(
-                    [
-                      ["Image", "png", "image"],
-                      ["PDF", "pdf", "doc"],
-                    ] as const
-                  ).map(([label, kind, icon]) => (
-                    <button
-                      key={kind}
-                      onClick={() => share(named?.[kind])}
-                      disabled={!ready}
-                      className={tile}
-                    >
-                      {ready ? (
-                        <Icon name={icon} className={tileIcon} />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="border-maroon/25 border-t-maroon size-5 animate-spin rounded-full border-2"
-                        />
-                      )}
-                      {label}
-                    </button>
-                  ))}
-                  <button
-                    onClick={() => void copyLink()}
-                    disabled={!link}
-                    className={tile}
-                  >
-                    <span key={String(copied)} className="reg-bump">
-                      <Icon
-                        name={copied ? "check" : "link"}
-                        className={`${tileIcon} ${copied ? "text-gain" : ""}`}
-                      />
-                    </span>
-                    {copied ? "Copied" : "Copy link"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Everything else: one quiet row that opens smoothly. */}
-              {(sale.customerPhone || onCancel) && !cancelling && (
-                <div className="border-maroon/15 border-t">
-                  <button
-                    onClick={() => setMore((m) => !m)}
-                    aria-expanded={more}
-                    className="text-ink/65 hover:text-maroon flex min-h-12 w-full items-center justify-between text-sm transition-colors"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon name="dots" className="size-5" />
-                      More options
-                    </span>
-                    <Icon
-                      name="down"
-                      className={`size-4 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${more ? "rotate-180" : ""}`}
-                    />
-                  </button>
-                  <div
-                    inert={!more}
-                    className={`grid transition-[grid-template-rows] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${more ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
-                  >
-                    <ul
-                      className={`divide-maroon/10 overflow-hidden transition-opacity duration-500 ${more ? "opacity-100" : "opacity-0"} divide-y`}
-                    >
-                      {sale.customerPhone && reviewLink && (
-                        <li>
-                          <a
-                            href={waLink(
-                              sale.customerPhone,
-                              reviewText(sale, reviewLink, templates),
-                            )}
-                            onClick={() => {
-                              // Note that this customer was asked, so Sales can show it.
-                              void fetch("/api/review-request", {
-                                method: "POST",
-                                headers: { "content-type": "application/json" },
-                                body: JSON.stringify({ saleId: sale.id }),
-                                keepalive: true,
-                              })
-                                .then(() => onReviewAsked?.())
-                                .catch(() => {});
-                            }}
-                            className={row}
-                          >
-                            <Icon name="star" className="size-[18px]" />
-                            <span className="flex-1">
-                              Ask for a review on WhatsApp
-                            </span>
-                            <Icon name="right" className={chev} />
-                          </a>
-                        </li>
-                      )}
-                      {sale.customerPhone && (
-                        <li>
-                          <a
-                            href={waWebLink(
-                              sale.customerPhone,
-                              receiptText(sale, link, templates, reviewLink),
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className={row}
-                          >
-                            <Icon name="globe" className="size-[18px]" />
-                            <span className="flex-1">
-                              Open WhatsApp on the web instead
-                            </span>
-                            <Icon name="right" className={chev} />
-                          </a>
-                        </li>
-                      )}
-                      {onCancel && (
-                        <li>
-                          <button
-                            onClick={() => {
-                              setMore(false);
-                              setCancelling(true);
-                            }}
-                            className={`${row} text-loss`}
-                          >
-                            <Icon name="ban" className="size-[18px]" />
-                            <span className="flex-1">Cancel this bill</span>
-                            <Icon name="right" className={chev} />
-                          </button>
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-                </div>
+              {sale.customerPhone && (
+                <a
+                  href={waLink(
+                    sale.customerPhone,
+                    receiptText(sale, link, templates, reviewLink),
+                  )}
+                  className={`${btn} border-olive/40 text-olive hover:bg-olive/10 border`}
+                >
+                  Open WhatsApp (sends the receipt link)
+                </a>
+              )}
+              {sale.customerPhone && (
+                <a
+                  href={waWebLink(
+                    sale.customerPhone,
+                    receiptText(sale, link, templates, reviewLink),
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-ink/60 hover:text-ink block text-center text-xs underline"
+                >
+                  On a computer? Use WhatsApp Web
+                </a>
+              )}
+              {link && (
+                <button onClick={copyLink} className={outline}>
+                  Copy receipt link
+                </button>
+              )}
+              {/* The customer is also asked for a review when they open their bill;
+              this is for a nudge later, or if they skipped it. */}
+              {sale.customerPhone && reviewLink && (
+                <a
+                  href={waLink(
+                    sale.customerPhone,
+                    reviewText(sale, reviewLink, templates),
+                  )}
+                  onClick={() => {
+                    // Note that this customer was asked, so Sales can show it.
+                    void fetch("/api/review-request", {
+                      method: "POST",
+                      headers: { "content-type": "application/json" },
+                      body: JSON.stringify({ saleId: sale.id }),
+                      keepalive: true,
+                    })
+                      .then(() => onReviewAsked?.())
+                      .catch(() => {});
+                  }}
+                  className={`${btn} border-olive/40 text-olive hover:bg-olive/10 border`}
+                >
+                  Ask for a review on WhatsApp
+                </a>
               )}
             </>
           )}
-
-          {!cancelled && cancelling && (
-            <div
-              ref={exitCollapse}
-              className="reg-rise border-loss/40 space-y-3 border p-4"
+          {!cancelled && onCancel && !cancelling && (
+            <button
+              onClick={() => setCancelling(true)}
+              className="text-loss min-h-11 w-full text-sm underline"
             >
-              <div>
-                <p className="flex items-center gap-2 text-sm font-semibold">
-                  <Icon name="ban" className="text-loss size-4" />
-                  Cancel {sale.invoiceNo}?
-                </p>
-                <p className="text-ink/60 mt-1 text-xs leading-relaxed">
-                  It stops counting in takings and analysis, and its pieces go
-                  back into stock. The bill number is kept on record and you can
-                  restore it later from Sales, Cancelled.
-                </p>
-              </div>
+              Cancel this bill
+            </button>
+          )}
+          {!cancelled && cancelling && (
+            <div className="border-loss/40 space-y-2 border p-3">
+              <p className="text-sm font-semibold">Cancel {sale.invoiceNo}?</p>
+              <p className="text-ink/60 text-xs">
+                It stops counting in takings and analysis, and its pieces go
+                back into stock. The bill number is kept on record and you can
+                restore it later from Sales, Cancelled.
+              </p>
               <div className="flex flex-wrap gap-1.5">
                 {[
                   "Customer changed their mind",
@@ -499,10 +354,10 @@ export default function ReceiptSheet({
                     type="button"
                     onClick={() => setReason(r)}
                     aria-pressed={reason === r}
-                    className={`min-h-9 rounded-lg border px-3 text-xs transition-colors ${
+                    className={`min-h-9 border px-2.5 text-xs ${
                       reason === r
                         ? "border-maroon bg-maroon text-cream"
-                        : "border-maroon/25 text-ink/70 hover:border-maroon/60"
+                        : "border-maroon/25 bg-white text-ink/70"
                     }`}
                   >
                     {r}
@@ -513,67 +368,44 @@ export default function ReceiptSheet({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 maxLength={200}
-                placeholder="Or say why in your own words"
+                placeholder="Why is it being cancelled?"
                 aria-label="Reason for cancelling"
-                className="border-maroon/25 focus:border-maroon placeholder:text-ink/35 min-h-11 w-full rounded-none border-0 border-b bg-transparent px-0 text-sm outline-none"
+                className="border-maroon/25 min-h-11 w-full border bg-white px-3 text-sm"
               />
               {problem && (
                 <p role="alert" className="text-maroon text-xs">
                   {problem}
                 </p>
               )}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => {
                     setCancelling(false);
                     setProblem("");
                   }}
-                  className={`${quiet} gap-2`}
+                  className={`${btn} border-maroon/30 text-maroon border`}
                 >
                   Keep the bill
                 </button>
                 <button
                   onClick={() => void run(reason)}
                   disabled={working || reason.trim().length < 2}
-                  className="bg-loss text-cream inline-flex min-h-11 items-center justify-center gap-2 px-3 text-[13px] font-semibold tracking-wide transition-opacity disabled:opacity-40"
+                  className={`${btn} bg-loss text-cream`}
                 >
-                  <Icon name="ban" className="size-4" />
                   {working ? "Cancelling…" : "Cancel bill"}
                 </button>
               </div>
             </div>
           )}
-
-          {/* Done. After a sale this is the way on to the next customer. */}
-          <div className="mt-1 flex flex-col gap-2">
-            <button
-              onClick={onClose}
-              className={
-                fresh && !cancelled
-                  ? "border-maroon/30 text-maroon hover:bg-petal group flex min-h-12 w-full items-center justify-between border px-5 text-sm font-semibold tracking-wide transition-colors"
-                  : "text-ink/60 hover:text-maroon flex min-h-11 w-full items-center justify-center text-sm tracking-wide transition-colors"
-              }
-            >
-              {fresh && !cancelled ? (
-                <>
-                  <span>Next customer</span>
-                  <Icon
-                    name="arrow"
-                    className="size-[18px] transition-transform duration-500 group-hover:translate-x-1"
-                  />
-                </>
-              ) : (
-                "Close"
-              )}
-            </button>
-            <p className="text-ink/45 flex items-center justify-center gap-2 text-xs">
-              <span
-                aria-hidden="true"
-                className="bg-gain soft-pulse size-1.5 rounded-full"
-              />
-              {note || "Saved to the cloud"}
-            </p>
-          </div>
+          <button
+            onClick={onClose}
+            className={`${btn} text-ink/70 hover:text-ink`}
+          >
+            {fresh ? "Next customer" : "Close"}
+          </button>
+          <p className="text-ink/50 min-h-5 text-center text-xs">
+            {note || "Saved to the cloud."}
+          </p>
         </div>
       </div>
     </Modal>

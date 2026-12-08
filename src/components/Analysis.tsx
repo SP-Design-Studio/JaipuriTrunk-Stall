@@ -17,8 +17,13 @@ import { stallStats } from "@/lib/stallStats";
 import ProductMoney from "./ProductMoney";
 import ProfitCards from "./ProfitCards";
 import { FilterBar, useSalesFilter } from "./useSalesFilter";
-import PageHeader from "./PageHeader";
-import { sectionTab as tab } from "./tabStyles";
+
+const tab = (on: boolean) =>
+  `inline-flex min-h-11 items-center border px-4 text-sm transition-colors ${
+    on
+      ? "bg-maroon border-maroon text-cream"
+      : "border-maroon/25 text-maroon hover:bg-petal"
+  }`;
 
 /** Read-only analysis of the sales: money by product, and shopper patterns. */
 export default function Analysis({
@@ -61,24 +66,18 @@ export default function Analysis({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto max-w-5xl space-y-4 pb-8">
-        <PageHeader title="Analysis" note="What sold, where, and when">
-          {!allStalls && (
-            <p className="text-ink/55 num text-sm">
-              {shown.length} {shown.length === 1 ? "bill" : "bills"} in view
-            </p>
-          )}
-        </PageHeader>
         {!allStalls && <FilterBar filter={filter} />}
         {!allStalls && (
-          <ProfitCards
-            shown={shown}
-            sales={sales}
-            stalls={stalls}
-            catalog={catalog}
-            focus={stallFilter !== "all" ? stallFilter : currentStall}
-          />
+          <div className="grid grid-cols-2 gap-3 md:max-w-xl">
+            <ProfitCards
+              shown={shown}
+              sales={sales}
+              stalls={stalls}
+              catalog={catalog}
+            />
+          </div>
         )}
-        <div className="border-maroon/15 flex flex-wrap gap-x-1 border-b">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setView("money")}
             className={tab(view === "money")}
@@ -117,50 +116,48 @@ export default function Analysis({
           </button>
         </div>
 
-        <div key={view} className="page-in space-y-4">
-          {view === "money" && (
-            <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
-              <StockWatch
-                allSales={sales}
-                stock={stock ?? null}
-                catalog={catalog}
-              />
-              <SlowStockCard
-                allSales={sales}
-                stock={stock ?? null}
-                catalog={catalog}
-              />
-            </div>
-          )}
-          {view === "money" && (
-            <ProductMoney
-              sales={shown}
+        {view === "money" && (
+          <div className="gap-4 md:columns-2 [&>*]:mb-4 [&>*]:break-inside-avoid">
+            <StockWatch
+              allSales={sales}
+              stock={stock ?? null}
               catalog={catalog}
-              label={
-                stallFilter !== "all"
-                  ? stallFilter
-                  : range === "today"
-                    ? "today"
-                    : "all-sales"
-              }
             />
-          )}
-          {view === "money" && (
-            <ProfitByProduct sales={shown} catalog={catalog} />
-          )}
-          {view === "offers" && <OffersView sales={shown} catalog={catalog} />}
-          {view === "stalls" && (
-            <StallsView stats={stats} looseBills={looseBills} />
-          )}
-          {view === "compare" && <CompareStalls stats={stats} sales={sales} />}
-          {view === "trend" && <TrendView stats={stats} />}
-          {view === "insights" && (
-            <div className="space-y-4">
-              <PaceInsights sales={shown} catalog={catalog} />
-              <Insights sales={shown} allSales={sales} reviews={reviewMap} />
-            </div>
-          )}
-        </div>
+            <SlowStockCard
+              allSales={sales}
+              stock={stock ?? null}
+              catalog={catalog}
+            />
+          </div>
+        )}
+        {view === "money" && (
+          <ProductMoney
+            sales={shown}
+            catalog={catalog}
+            label={
+              stallFilter !== "all"
+                ? stallFilter
+                : range === "today"
+                  ? "today"
+                  : "all-sales"
+            }
+          />
+        )}
+        {view === "money" && (
+          <ProfitByProduct sales={shown} catalog={catalog} />
+        )}
+        {view === "offers" && <OffersView sales={shown} catalog={catalog} />}
+        {view === "stalls" && (
+          <StallsView stats={stats} looseBills={looseBills} />
+        )}
+        {view === "compare" && <CompareStalls stats={stats} sales={sales} />}
+        {view === "trend" && <TrendView stats={stats} />}
+        {view === "insights" && (
+          <div className="space-y-4">
+            <PaceInsights sales={shown} catalog={catalog} />
+            <Insights sales={shown} allSales={sales} reviews={reviewMap} />
+          </div>
+        )}
       </div>
     </div>
   );

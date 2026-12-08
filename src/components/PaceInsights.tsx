@@ -14,7 +14,7 @@ import {
 } from "@/lib/paceStats";
 import type { Sale } from "@/lib/types";
 
-const MAROON = "var(--c-maroon)";
+const MAROON = "#7a1f3a";
 const MARIGOLD = "#f49b49";
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -30,8 +30,7 @@ function Card({
   return (
     <section className="border-maroon/15 space-y-3 border bg-white/50 p-4">
       <div>
-        <span aria-hidden="true" className="bg-sage mb-2.5 block h-0.5 w-6" />
-        <h3 className="font-display text-maroon text-xl">{title}</h3>
+        <h3 className="font-display text-maroon text-lg">{title}</h3>
         {note && <p className="text-ink/50 text-xs">{note}</p>}
       </div>
       {children}
@@ -70,7 +69,7 @@ export function StockWatch({
       note={`Stock left, at the pace of ${r.label} (${r.days} selling day${r.days === 1 ? "" : "s"}). Stock is one count for every stall`}
     >
       {soon.length > 0 && (
-        <p className="text-sm text-[var(--c-loss)]">
+        <p className="text-sm text-[#a3361d]">
           Reorder first: {soon.map((x) => x.name).join(", ")}.
         </p>
       )}
@@ -81,9 +80,9 @@ export function StockWatch({
               <span className="truncate">{x.name}</span>
               <span className="shrink-0">
                 {x.left === 0 ? (
-                  <b className="text-[var(--c-loss)]">sold out</b>
+                  <b className="text-[#a3361d]">sold out</b>
                 ) : (
-                  <b className={x.daysLeft < 3 ? "text-[var(--c-loss)]" : ""}>
+                  <b className={x.daysLeft < 3 ? "text-[#a3361d]" : ""}>
                     {x.daysLeft < 1
                       ? "under a day"
                       : `${Math.round(x.daysLeft)} days`}
@@ -101,7 +100,7 @@ export function StockWatch({
                 className="h-2"
                 style={{
                   width: `${(Math.min(x.daysLeft, 14) / max) * 100}%`,
-                  background: x.daysLeft < 3 ? "var(--c-loss)" : MAROON,
+                  background: x.daysLeft < 3 ? "#a3361d" : MAROON,
                 }}
               />
             </div>
@@ -246,9 +245,7 @@ export function ProfitByProduct({
                       {r.move !== 0 && (
                         <span
                           className={
-                            r.move > 0
-                              ? "text-[var(--c-gain)]"
-                              : "text-[var(--c-loss)]"
+                            r.move > 0 ? "text-[#2f7d4f]" : "text-[#a3361d]"
                           }
                           title={`Ranks ${r.rankNet} by takings`}
                         >
@@ -260,7 +257,7 @@ export function ProfitByProduct({
                   </div>
                   <div className="space-y-0.5" aria-hidden="true">
                     <div
-                      className="bar-grow h-1.5"
+                      className="h-1.5"
                       style={{
                         width: `${(r.net / maxNet) * 100}%`,
                         background: MAROON,
@@ -268,7 +265,7 @@ export function ProfitByProduct({
                       }}
                     />
                     <div
-                      className="bar-grow h-1.5"
+                      className="h-1.5"
                       style={{
                         width: `${(Math.max(r.profit, 0) / maxNet) * 100}%`,
                         background: MARIGOLD,
@@ -422,7 +419,7 @@ function HoursBars({ hours }: { hours: number[] }) {
         <div key={i} className="flex flex-1 flex-col items-center gap-1">
           <span className="num text-ink/60 text-[10px]">{pct(v)}</span>
           <div
-            className="bar-up w-full"
+            className="w-full"
             style={{
               height: `${Math.max((v / max) * 64, 2)}px`,
               background: i === 0 ? MARIGOLD : MAROON,

@@ -4,8 +4,7 @@ export default function StockBadge({ left }: { left: number }) {
   const low = !out && left <= 3;
   return (
     <span
-      key={left}
-      className={`reg-bump inline-block rounded-md px-2 py-1 text-sm leading-none font-bold whitespace-nowrap ${
+      className={`inline-block px-2 py-1 text-sm leading-none font-bold whitespace-nowrap ${
         out
           ? "bg-red-700 text-white"
           : low

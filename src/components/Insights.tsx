@@ -47,8 +47,7 @@ function Card({
       className={`border-maroon/15 space-y-3 border bg-white/50 p-4 ${wide ? "md:col-span-2" : ""}`}
     >
       <div>
-        <span aria-hidden="true" className="bg-sage mb-2.5 block h-0.5 w-6" />
-        <h3 className="font-display text-maroon text-xl">{title}</h3>
+        <h3 className="font-display text-maroon text-lg">{title}</h3>
         {note && <p className="text-ink/50 text-xs">{note}</p>}
       </div>
       {children}

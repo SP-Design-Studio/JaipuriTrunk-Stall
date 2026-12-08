@@ -1,6 +1,5 @@
 "use client";
 
-import { exitFade } from "@/lib/exitGhost";
 import { useEffect, useState } from "react";
 import { sendReviewEvent } from "@/lib/reviewEvents";
 import type { Sale } from "@/lib/types";
@@ -114,7 +113,6 @@ export default function ReceiptView({
           role="dialog"
           aria-modal="true"
           aria-label="Review your purchase"
-          ref={exitFade}
           className="bg-cream fixed inset-0 z-40 flex flex-col items-center justify-center overflow-y-auto"
         >
           <ReviewForm

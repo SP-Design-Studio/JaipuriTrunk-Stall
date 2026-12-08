@@ -36,11 +36,10 @@ export type PVProduct = {
 
 const SERIES = CATEGORY_COLOURS;
 const OTHER = OTHER_COLOUR;
-// Read from the theme, so the chart follows Light and Dark (see globals.css).
-const SURFACE = "var(--c-surface)";
-const INK = "var(--c-ink)";
-const MUTED = "var(--c-muted)";
-const HAIR = "var(--c-hair)";
+const SURFACE = "#fbf7f0";
+const INK = "#261a1c";
+const MUTED = "rgba(38, 26, 28, 0.62)";
+const HAIR = "rgba(38, 26, 28, 0.10)";
 
 const clip = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n - 1)}…` : s;

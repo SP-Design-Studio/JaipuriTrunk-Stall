@@ -1,7 +1,5 @@
 "use client";
 
-import SectionHeading from "./SectionHeading";
-import CountMoney from "./CountMoney";
 import { useMemo, useState } from "react";
 import { inr } from "@/lib/money";
 import type { StallStat } from "@/lib/stallStats";
@@ -9,7 +7,7 @@ import { prettyRange } from "@/lib/time";
 import type { Sale } from "@/lib/types";
 import { Delta } from "./figures";
 
-const MAROON = "var(--c-maroon)";
+const MAROON = "#7a1f3a";
 const MARIGOLD = "#f49b49";
 const round1 = (n: number) => (Math.round(n * 10) / 10).toString();
 
@@ -203,13 +201,8 @@ function Body({
         ).map(([s, colour, on, label]) => (
           <div
             key={label}
-            className="border-maroon/15 relative space-y-2 overflow-hidden border bg-white/50 p-4 pl-5"
+            className="border-maroon/15 space-y-2 border bg-white/50 p-4"
           >
-            <span
-              aria-hidden="true"
-              className="absolute inset-y-0 left-0 w-1"
-              style={{ background: colour }}
-            />
             <div className="flex items-center gap-2">
               <span
                 aria-hidden="true"
@@ -221,9 +214,6 @@ function Body({
               </span>
             </div>
             {select(s.name, on, label)}
-            <div className="font-display text-maroon num pt-1 text-[1.9rem] leading-none">
-              <CountMoney value={s.takings} />
-            </div>
             <p className="text-ink/55 text-xs">
               {s.from ? `${prettyRange(s.from, s.to)} · ` : ""}
               {s.days} selling day{s.days === 1 ? "" : "s"} · {s.bills} bills
@@ -233,7 +223,7 @@ function Body({
       </div>
 
       <section className="space-y-2">
-        <SectionHeading>Side by side</SectionHeading>
+        <h3 className="font-display text-maroon text-lg">Side by side</h3>
         <div className="border-maroon/15 overflow-x-auto border bg-white/50">
           <table className="w-full min-w-[30rem] text-left text-sm">
             <thead className={head}>
@@ -244,9 +234,6 @@ function Body({
                 <th className={`${th} text-right`}>
                   {B.name} vs {A.name}
                 </th>
-                <th className={`${th} hidden w-36 sm:table-cell`}>
-                  <span className="sr-only">Split</span>
-                </th>
               </tr>
             </thead>
             <tbody className="divide-maroon/10 divide-y">
@@ -255,7 +242,7 @@ function Body({
                   <td className="px-3 py-2.5">{m.label}</td>
                   {m.skip ? (
                     <td
-                      colSpan={4}
+                      colSpan={3}
                       className="text-ink/40 px-3 py-2.5 text-right text-xs"
                     >
                       needs a cost price for everything sold, and each
@@ -272,30 +259,6 @@ function Body({
                       <td className="num px-3 py-2.5 text-right whitespace-nowrap">
                         <Delta from={m.a} to={m.b} better={m.better ?? "up"} />
                       </td>
-                      <td className="hidden px-3 sm:table-cell">
-                        {m.a + m.b > 0 && m.better !== "none" ? (
-                          <div
-                            aria-hidden="true"
-                            className="flex h-1.5 w-full overflow-hidden rounded-sm"
-                          >
-                            <div
-                              className="bar-grow"
-                              style={{
-                                width: `${(m.a / (m.a + m.b)) * 100}%`,
-                                background: MAROON,
-                              }}
-                            />
-                            <div
-                              className="bar-grow"
-                              style={{
-                                width: `${(m.b / (m.a + m.b)) * 100}%`,
-                                background: MARIGOLD,
-                                animationDelay: "120ms",
-                              }}
-                            />
-                          </div>
-                        ) : null}
-                      </td>
                     </>
                   )}
                 </tr>
@@ -310,7 +273,9 @@ function Body({
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <SectionHeading>What sold at each</SectionHeading>
+          <h3 className="font-display text-maroon text-lg">
+            What sold at each
+          </h3>
           <p className="text-ink/55 text-xs">
             {onlyA > 0 && `${onlyA} only at ${A.name}`}
             {onlyA > 0 && onlyB > 0 && " · "}
@@ -337,14 +302,14 @@ function Body({
                 </div>
                 <div className="space-y-0.5" aria-hidden="true">
                   <div
-                    className="bar-grow h-1.5"
+                    className="h-1.5"
                     style={{
                       width: `${(p.a / top) * 100}%`,
                       background: MAROON,
                     }}
                   />
                   <div
-                    className="bar-grow h-1.5"
+                    className="h-1.5"
                     style={{
                       width: `${(p.b / top) * 100}%`,
                       background: MARIGOLD,

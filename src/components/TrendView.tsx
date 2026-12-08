@@ -1,6 +1,5 @@
 "use client";
 
-import SectionHeading from "./SectionHeading";
 import { useMemo, useState } from "react";
 import { inr } from "@/lib/money";
 import type { StallStat } from "@/lib/stallStats";
@@ -111,17 +110,14 @@ export default function TrendView({ stats }: { stats: StallStat[] }) {
             ],
           ] as const
         ).map(([t, now, before, fmt]) => (
-          <div
-            key={t}
-            className="border-maroon/15 relative border bg-white/50 px-4 pt-5 pb-4 before:absolute before:top-0 before:left-4 before:h-0.5 before:w-8 before:bg-sage"
-          >
-            <div className="text-olive/80 text-[11px] font-medium tracking-[0.2em] uppercase">
+          <div key={t} className="border-maroon/15 border bg-white/50 p-4">
+            <div className="text-olive/80 text-xs tracking-[0.18em] uppercase">
               {t}
             </div>
-            <div className="font-display text-maroon num mt-2 truncate text-[1.7rem] leading-none">
+            <div className="font-display text-maroon num mt-1 truncate text-xl">
               {fmt(now)}
             </div>
-            <div className="mt-2 text-xs">
+            <div className="mt-0.5 text-xs">
               <Delta from={before} to={now} />{" "}
               <span className="text-ink/45">vs {prev.name}</span>
             </div>
@@ -152,7 +148,9 @@ export default function TrendView({ stats }: { stats: StallStat[] }) {
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <SectionHeading>Product by product</SectionHeading>
+          <h3 className="font-display text-maroon text-lg">
+            Product by product
+          </h3>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
             <button
               onClick={() => setOnly("all")}
@@ -177,7 +175,7 @@ export default function TrendView({ stats }: { stats: StallStat[] }) {
           <table className="w-full min-w-[36rem] text-left text-sm">
             <thead className={head}>
               <tr>
-                <th className={`${th} sticky left-0 z-10 bg-[var(--c-sticky)]`}>
+                <th className={`${th} sticky left-0 z-10 bg-[#fdf9f4]`}>
                   Product
                 </th>
                 <th className={th}>Pieces per day, stall by stall</th>
@@ -191,7 +189,7 @@ export default function TrendView({ stats }: { stats: StallStat[] }) {
                 const k = KINDS[p.kind];
                 return (
                   <tr key={p.key}>
-                    <td className="sticky left-0 z-10 bg-[var(--c-sticky)] px-3 py-2.5 font-semibold">
+                    <td className="sticky left-0 z-10 bg-[#fdf9f4] px-3 py-2.5 font-semibold">
                       {p.name}
                     </td>
                     <td className="px-3 py-2">

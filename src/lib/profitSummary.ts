@@ -30,18 +30,10 @@ export function profitSummary(
   all: Sale[],
   stalls: StallEntry[],
   catalog: Catalog | null,
-  /**
-   * The stall being looked at (the one picked in the filter, else the current one).
-   * Used only when the list has no bills at all, so a new stall whose costs are
-   * entered shows "−costs" and what is still to earn before its first sale.
-   */
-  focus?: string,
 ): ProfitSummary {
   const names = new Set(
     shown.map((s) => s.stall?.name).filter(Boolean) as string[],
   );
-  if (names.size === 0 && focus && stalls.some((e) => e.name === focus))
-    names.add(focus);
   const stats = stallStats(all, stalls, catalog).filter((s) =>
     names.has(s.name),
   );

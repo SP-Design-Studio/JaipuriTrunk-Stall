@@ -1,11 +1,6 @@
 "use client";
 
 import { uuid } from "@/lib/net";
-import PageHeader from "./PageHeader";
-import Icon, { type IconName } from "./Icon";
-import { sectionTab as tab } from "./tabStyles";
-import { useRegisterTheme } from "@/lib/useRegisterTheme";
-
 import { useState } from "react";
 import { inr } from "@/lib/money";
 import {
@@ -48,173 +43,62 @@ export default function Settings({
   onWiped: () => void;
   onRestored: () => void;
 }) {
-  const card = "border-maroon/15 space-y-4 border bg-white/50 p-5";
-  const [section, setSection] = useState<
-    "stalls" | "payments" | "messages" | "appearance" | "data"
-  >("stalls");
-  const tabs: { id: typeof section; label: string; icon: IconName }[] = [
-    { id: "stalls", label: "Stalls", icon: "bag" },
-    { id: "payments", label: "Payments", icon: "qr" },
-    { id: "messages", label: "Messages", icon: "send" },
-    { id: "appearance", label: "Appearance", icon: "eye" },
-    { id: "data", label: "Backup & data", icon: "doc" },
-  ];
-  const corners = [
-    "top-1.5 left-1.5 border-t-2 border-l-2",
-    "top-1.5 right-1.5 border-t-2 border-r-2",
-    "bottom-1.5 left-1.5 border-b-2 border-l-2",
-    "bottom-1.5 right-1.5 border-b-2 border-r-2",
-  ];
+  const card = "border-maroon/15 space-y-3 border bg-white/50 p-4";
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto max-w-3xl space-y-5 pb-10">
-        <PageHeader
-          title="Settings"
-          note="Stalls, payments, messages and your data"
-        />
-
-        {/* One section at a time, so nothing is buried in a long scroll. */}
-        <div
-          role="tablist"
-          aria-label="Settings sections"
-          className="border-maroon/15 -mx-1 flex gap-x-1 overflow-x-auto border-b px-1"
-        >
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={section === t.id}
-              onClick={() => setSection(t.id)}
-              className={`${tab(section === t.id)} shrink-0 gap-2`}
-            >
-              <Icon name={t.icon} className="size-[18px]" />
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div key={section} className="page-in space-y-5">
-          {section === "stalls" && (
-            <StallsCard stallList={stallList} sales={sales} className={card} />
+        <section className={card}>
+          <h3 className="font-display text-maroon text-lg">UPI QR</h3>
+          <p className="text-ink/60 text-sm">
+            Upload a screenshot or photo of your UPI QR. It is kept in the cloud
+            and shown full-screen at the till when the customer pays by UPI.
+          </p>
+          {qr.image && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={qr.image}
+              alt="Your UPI QR code"
+              className="size-40 bg-white object-contain p-2"
+            />
           )}
-
-          {section === "payments" && (
-            <section className={card}>
-              <Heading title="UPI QR">
-                Shown full-screen at the till when a customer pays by UPI. It is
-                kept in the cloud, never on the iPad.
-              </Heading>
-              <div className="grid items-center gap-6 sm:grid-cols-[13rem_1fr]">
-                {/* The QR in a frame, with corner marks like a scanner viewfinder. */}
-                <div className="relative mx-auto grid aspect-square w-52 place-items-center bg-white p-4 shadow-[0_18px_34px_-24px_rgba(0,0,0,0.7)]">
-                  {corners.map((c) => (
-                    <span
-                      key={c}
-                      aria-hidden="true"
-                      className={`border-sage absolute size-4 ${c}`}
-                    />
-                  ))}
-                  {qr.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={qr.image}
-                      alt="Your UPI QR code"
-                      className="size-full object-contain"
-                    />
-                  ) : (
-                    <span className="text-maroon/35 flex flex-col items-center gap-2 text-center text-xs">
-                      <Icon name="qr" className="size-10" />
-                      No QR yet
-                    </span>
-                  )}
-                </div>
-                <div className="space-y-3">
-                  <p className="text-ink/65 text-sm leading-relaxed">
-                    {qr.image
-                      ? "This is what customers see. Upload a new screenshot or photo to replace it."
-                      : "Upload a screenshot or photo of your UPI QR to start taking UPI payments at the till."}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <label className="bg-maroon text-cream hover:bg-maroon-deep inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors">
-                      <Icon name="image" className="size-[18px]" />
-                      {qr.image ? "Replace QR" : "Upload QR"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          if (file) void qr.upload(file);
-                        }}
-                      />
-                    </label>
-                    {qr.image && (
-                      <button
-                        onClick={() => void qr.remove()}
-                        className="border-maroon/30 text-maroon hover:bg-petal inline-flex min-h-11 items-center gap-2 border px-4 text-sm font-semibold"
-                      >
-                        <Icon name="trash" className="size-[18px]" />
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  {qr.error && (
-                    <p role="alert" className="text-maroon text-sm">
-                      {qr.error}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {section === "messages" && (
-            <MessageBuilder templates={templates} className={card} />
-          )}
-
-          {section === "appearance" && <AppearanceCard className={card} />}
-
-          {section === "data" && (
-            <>
-              <BackupCard
-                sales={sales}
-                onRestored={onRestored}
-                className={card}
+          <div className="flex flex-wrap gap-2">
+            <label className="bg-maroon text-cream inline-flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold">
+              {qr.image ? "Replace QR" : "Upload QR"}
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void qr.upload(file);
+                }}
               />
-              <DangerZone sales={sales} onWiped={onWiped} className={card} />
-            </>
+            </label>
+            {qr.image && (
+              <button
+                onClick={() => void qr.remove()}
+                className="border-maroon/30 text-maroon min-h-11 border px-4 text-sm font-semibold"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          {qr.error && (
+            <p role="alert" className="text-maroon text-sm">
+              {qr.error}
+            </p>
           )}
-        </div>
-      </div>
-    </div>
-  );
-}
+        </section>
 
-/** A card's heading: a short orange rule, the title, and one line of what it is for. */
-function Heading({
-  title,
-  children,
-  danger = false,
-}: {
-  title: string;
-  children?: React.ReactNode;
-  danger?: boolean;
-}) {
-  return (
-    <div>
-      <span
-        aria-hidden="true"
-        className={`mb-2.5 block h-0.5 w-6 ${danger ? "bg-loss" : "bg-sage"}`}
-      />
-      <h3
-        className={`font-display text-xl ${danger ? "text-loss" : "text-maroon"}`}
-      >
-        {title}
-      </h3>
-      {children && (
-        <p className="text-ink/60 mt-1 text-sm leading-relaxed">{children}</p>
-      )}
+        <StallsCard stallList={stallList} sales={sales} className={card} />
+
+        <MessageBuilder templates={templates} className={card} />
+
+        <BackupCard sales={sales} onRestored={onRestored} className={card} />
+
+        <DangerZone sales={sales} onWiped={onWiped} className={card} />
+      </div>
     </div>
   );
 }
@@ -286,7 +170,7 @@ function MessageBuilder({
 
   return (
     <section className={className}>
-      <Heading title="WhatsApp messages" />
+      <h3 className="font-display text-maroon text-lg">WhatsApp messages</h3>
       <p className="text-ink/60 text-sm">
         The wording of the messages. Tap a tag to add it where you last typed;
         each is replaced with the real detail when the message is made. A line
@@ -431,7 +315,7 @@ function DangerZone({
 
   return (
     <section className={`${className} !border-red-700`}>
-      <Heading title="Start again" danger />
+      <h3 className="font-display text-lg text-red-700">Start again</h3>
       <p className="text-ink/60 text-sm">
         Deletes <strong>every bill</strong> and starts the bill numbers again at
         0001. For clearing out test sales before the real day. It can’t be
@@ -641,7 +525,7 @@ function BackupCard({
 
   return (
     <section className={className}>
-      <Heading title="Backup & restore" />
+      <h3 className="font-display text-maroon text-lg">Backup &amp; restore</h3>
       <p className="text-ink/60 text-sm">
         Download every bill as a backup file, and put it back later if bills are
         lost or deleted. (The CSVs on the Sales tab are reports for
@@ -808,44 +692,35 @@ function StallsCard({
 
   const field =
     "border-maroon/30 bg-white/70 min-h-11 w-full border px-3 text-base";
-  const btn =
-    "inline-flex min-h-11 items-center justify-center gap-2 border px-4 text-sm font-semibold transition-colors";
+  const btn = "min-h-11 border px-4 text-sm font-semibold";
   const outline = `${btn} border-maroon/30 text-maroon hover:bg-petal`;
 
   return (
     <section className={className}>
-      <Heading title="Stalls">
+      <h3 className="font-display text-maroon text-lg">Stalls</h3>
+      <p className="text-ink/60 text-sm">
         Each time the stall happens, start a new one (for example “November 2026
         — Lamakaan”). Bills are recorded against the current stall, and its
         name, address and days are printed on the receipt.
-      </Heading>
+      </p>
 
       {/* The current stall, front and centre. */}
       {current ? (
-        <div className="relative space-y-3 overflow-hidden rounded-2xl border border-emerald-700 bg-emerald-50 p-5">
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.18em] text-emerald-800 uppercase">
-              <span
-                aria-hidden="true"
-                className="soft-pulse bg-gain size-2 rounded-full"
-              />
-              Current stall
-            </span>
-            <span className="text-ink/55 num text-xs">
-              {plural(tally(current.name).bills, "bill")} ·{" "}
-              {inr(tally(current.name).total)}
-            </span>
+        <div className="space-y-2 border border-emerald-700 bg-emerald-50 p-3">
+          <div className="text-xs font-semibold tracking-[0.14em] text-emerald-800 uppercase">
+            ✓ Current stall
           </div>
-          <div className="font-display text-maroon text-[1.75rem] leading-tight">
-            {current.name}
-          </div>
-          <div className="text-ink/65 text-sm">
+          <div className="font-display text-maroon text-xl">{current.name}</div>
+          <div className="text-ink/70 text-sm">
             {current.from ? prettyRange(current.from, current.to) : ""}
             {current.address ? ` · ${current.address}` : ""}
           </div>
+          <div className="text-ink/60 text-xs">
+            {plural(tally(current.name).bills, "bill")} ·{" "}
+            {inr(tally(current.name).total)}
+          </div>
           <div className="flex flex-wrap gap-2 pt-1">
             <button onClick={() => edit(current)} className={outline}>
-              <Icon name="pencil" className="size-4" />
               Edit
             </button>
             <button
@@ -859,7 +734,6 @@ function StallsCard({
               }
               className={outline}
             >
-              <Icon name="x" className="size-4" />
               End this stall
             </button>
           </div>
@@ -875,10 +749,9 @@ function StallsCard({
       <button
         onClick={startNew}
         disabled={stalls.length >= 20}
-        className={`${btn} bg-maroon border-maroon text-cream hover:bg-maroon-deep disabled:opacity-45`}
+        className={`${btn} bg-maroon border-maroon text-cream disabled:opacity-45`}
       >
-        <Icon name="plus" className="size-4" />
-        Start a new stall
+        + Start a new stall
       </button>
 
       {/* Past stalls: each row carries its own actions. */}
@@ -916,24 +789,16 @@ function StallsCard({
                         }
                         className={outline}
                       >
-                        <Icon name="check" className="size-4" />
                         Make current
                       </button>
-                      <button
-                        onClick={() => edit(x)}
-                        aria-label={`Edit ${x.name}`}
-                        title="Edit"
-                        className={`${outline} px-3`}
-                      >
-                        <Icon name="pencil" className="size-4" />
+                      <button onClick={() => edit(x)} className={outline}>
+                        Edit
                       </button>
                       <button
                         onClick={() => setRemoving(x)}
-                        aria-label={`Delete ${x.name}`}
-                        title="Delete"
-                        className="text-loss hover:bg-loss/10 grid size-11 place-items-center transition-colors"
+                        className="min-h-11 px-2 text-sm text-red-700 underline"
                       >
-                        <Icon name="trash" className="size-[18px]" />
+                        Delete
                       </button>
                     </div>
                   </li>
@@ -1151,85 +1016,6 @@ function StallsCard({
           </div>
         </Modal>
       )}
-    </section>
-  );
-}
-
-/** Light or dark for the Register. Kept on this device only. */
-function AppearanceCard({ className }: { className: string }) {
-  const [theme, setTheme] = useRegisterTheme();
-  // Tiny pictures of each theme, drawn with the same colours the Register uses.
-  const looks = [
-    {
-      id: "dark",
-      label: "Dark",
-      stage: "#2b0a14",
-      card: "#fbf3ea",
-      ink: "#762136",
-    },
-    {
-      id: "light",
-      label: "Light",
-      stage: "#ece2d5",
-      card: "#fffaf4",
-      ink: "#762136",
-    },
-  ] as const;
-  return (
-    <section className={className}>
-      <Heading title="Appearance">
-        How the whole till looks on this device. The bill and the receipt stay
-        on cream paper either way.
-      </Heading>
-      <div
-        role="group"
-        aria-label="Register theme"
-        className="grid max-w-md grid-cols-2 gap-3"
-      >
-        {looks.map((l) => {
-          const on = theme === l.id;
-          return (
-            <button
-              key={l.id}
-              type="button"
-              onClick={() => setTheme(l.id)}
-              aria-pressed={on}
-              className={`group border p-2 text-left transition-colors ${
-                on
-                  ? "border-maroon ring-maroon/25 ring-2"
-                  : "border-maroon/20 hover:border-maroon/50"
-              }`}
-            >
-              <div
-                aria-hidden="true"
-                className="grid grid-cols-3 gap-1.5 p-2.5"
-                style={{ background: l.stage }}
-              >
-                {[0, 1, 2].map((i) => (
-                  <div
-                    key={i}
-                    className="aspect-[4/5]"
-                    style={{ background: l.card }}
-                  >
-                    <div
-                      className="mx-1 mt-[70%] h-1"
-                      style={{ background: l.ink, opacity: 0.55 }}
-                    />
-                  </div>
-                ))}
-              </div>
-              <div className="mt-2 flex items-center justify-between px-0.5 text-sm">
-                <span className="font-semibold">{l.label}</span>
-                {on && (
-                  <span className="text-maroon text-xs tracking-[0.14em] uppercase">
-                    In use
-                  </span>
-                )}
-              </div>
-            </button>
-          );
-        })}
-      </div>
     </section>
   );
 }

@@ -13,7 +13,7 @@ import { categoryColour } from "./categoryColours";
  * the exact figure, and each chart has an aria-label that sums it up.
  */
 export const PALETTE = [
-  "var(--c-maroon)",
+  "#762136",
   "#f49b49",
   "#b0541a",
   "#c4566e",
@@ -21,12 +21,11 @@ export const PALETTE = [
   "#a88a6a",
   "#e3c3a0",
 ];
-// Read from the theme, so the charts follow Light and Dark (see globals.css).
-const INK = "var(--c-ink)";
-const MUTED = "var(--c-muted)";
-const FAINT = "var(--c-faint)";
-const LOSS = "var(--c-loss)";
-const MAROON = "var(--c-maroon)";
+const INK = "#261a1c";
+const MUTED = "rgba(38, 26, 28, 0.55)";
+const FAINT = "rgba(38, 26, 28, 0.12)";
+const LOSS = "#c0392b";
+const MAROON = "#762136";
 
 /** The width of the box a chart sits in, kept up to date as the screen changes. */
 export function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
@@ -71,9 +70,8 @@ export function ChartCard({
       className={`border-maroon/15 space-y-2 border bg-white/50 p-4 ${wide ? "md:col-span-2" : ""}`}
     >
       <div>
-        <span aria-hidden="true" className="bg-sage mb-2.5 block h-0.5 w-6" />
-        <h3 className="font-display text-maroon text-xl">{title}</h3>
-        {note && <p className="text-ink/50 mt-0.5 text-xs">{note}</p>}
+        <h3 className="font-display text-maroon text-lg">{title}</h3>
+        {note && <p className="text-ink/50 text-xs">{note}</p>}
       </div>
       {children}
     </section>
@@ -755,7 +753,7 @@ export function DailyChart({
   );
 }
 
-const GAIN = "var(--c-gain)";
+const GAIN = "#1f7a4d";
 const ORANGE = "#f49b49";
 
 /**
@@ -862,7 +860,7 @@ export function StallMoneyChart({
       </svg>
       <ul className="text-ink/60 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <li>
-          <i className="mr-1 inline-block size-2.5 align-middle bg-[var(--c-maroon)]" />
+          <i className="mr-1 inline-block size-2.5 align-middle bg-[#762136]" />
           Takings
         </li>
         <li>
